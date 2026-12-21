@@ -122,8 +122,8 @@ Pi Zero W v1.1, Raspberry Pi OS Lite 32-bit (trixie), ser2net 4.6.4, Waveshare 4
 | Sharing | Two clients on one port both see all output |
 | ESPHome build | ESPHome 2026.11.0 installs from piwheels without compiling anything (22 min) and compiles in 11 min; the program is about 940 KB |
 | ESPHome mode | Echo through the API at 9600 and 115200; the device sees the baud changes and DTR/RTS. The mDNS record is announced while it runs |
-| Home Assistant | 2026.12.3 discovers the box, adds it without asking for a key and sets its own; after that, connections without that key are refused. **Settings** > **Connectivity** > **Serial** lists the device in an ESPHome socket under its own name ("TinyS3 — Unexpected Maker"); other and empty sockets are left out. An integration can open the port and set its baud rate. An unplugged device stays listed until Home Assistant reconnects or the program restarts |
-| Replug | In ESPHome mode the program keeps the old, dead device, so a udev rule restarts it when a device is plugged in. Echo then works again and Home Assistant reconnects by itself. The restart disconnects clients of the other ESPHome sockets for a few seconds |
+| Home Assistant | 2026.12.3 discovers the box, adds it without asking for a key and sets its own; after that, connections without that key are refused. **Settings** > **Connectivity** > **Serial** lists the device in an ESPHome socket under its own name ("TinyS3 — Unexpected Maker"); other and empty sockets are left out. An integration can open the port and set its baud rate. An unplugged device leaves the list within a second or two, and comes back when it's plugged in again |
+| Replug | In ESPHome mode the program keeps the old, dead device, so a udev rule restarts it 3 seconds after a device is plugged in. The wait is for devices that appear twice, such as an ESP32-S3 with native USB. Echo then works again and Home Assistant reconnects by itself. The restart disconnects clients of the other ESPHome sockets for a few seconds |
 | Echo at plug-in | A device's start message no longer comes back to it: 20 of 20 reconnects clean with `serial-raw.py`, 7 of 10 with `stty`, which is too slow on a Zero |
 | Reboot | ESPHome mode, the key and the mDNS record survive, and Home Assistant reconnects by itself |
 | Changing modes | Socket 1 through raw TCP, RFC 2217 and ESPHome from the GUI; each time only that mode answers, and saving takes about 2 seconds |
@@ -158,9 +158,11 @@ In stock ESPHome 2026.11.0, `SerialProxy::configure()` stores the new settings b
 - `uart_component_host.*`: the termios setup moves from `setup()` into `apply_settings_()`, which `load_settings()` calls again on the open port. RTS/CTS flow control is now honored instead of always being turned off.
 - `serial_proxy.cpp`: calls `load_settings()` on `USE_HOST` too.
 - `serial_proxy.*` and `uart_component_host.*`: report the USB device behind each port (names, IDs and serial number from `/sys`), and a port that couldn't be opened as one without a device. Home Assistant names the ports after that and leaves out the ones without a device. Stock ESPHome only does this for USB ports on an ESP32.
+- `serial_proxy.*` and `api`: check once a second whether each device is still there, and tell connected clients when it's gone.
+- `uart_component_host.*`: log a port error once instead of on every read, which filled the log when a client had an unplugged port open.
 - `uart/__init__.py`: allows port paths with more than two levels, such as `/var/lib/serial-gateway/esphome/port1`. Stock ESPHome only accepts paths like `/dev/ttyUSB0`.
 
-`tools/prepare-components.sh` copies `uart` and `serial_proxy` from the installed ESPHome into `components/` (git-ignored, since it's ESPHome's GPLv3 source) and applies the patch. `esphome/serial-gateway.yaml` loads them as `external_components`. Run the script again after upgrading ESPHome, and drop it once the fix is in ESPHome.
+`tools/prepare-components.sh` copies `api`, `uart` and `serial_proxy` from the installed ESPHome into `components/` (git-ignored, since it's ESPHome's GPLv3 source) and applies the patch. `esphome/serial-gateway.yaml` loads them as `external_components`. Run the script again after upgrading ESPHome, and drop it once the fix is in ESPHome.
 
 ```sh
 tools/prepare-components.sh

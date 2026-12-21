@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies ESPHome's uart and serial_proxy components from the installed ESPHome
+# Copies ESPHome's api, uart and serial_proxy components from the installed ESPHome
 # into components/ and applies patches/host-uart-load-settings.patch, so on the
 # host platform a serial proxy client can change baud rate, parity, stop bits
 # and flow control, and sees which USB device is behind each port. esphome/serial-gateway.yaml loads them as
@@ -21,7 +21,7 @@ echo "ESPHome $VERSION components from $SRC"
 
 rm -rf "$REPO_DIR/components"
 mkdir -p "$REPO_DIR/components"
-cp -R "$SRC/uart" "$SRC/serial_proxy" "$REPO_DIR/components/"
+cp -R "$SRC/api" "$SRC/uart" "$SRC/serial_proxy" "$REPO_DIR/components/"
 find "$REPO_DIR/components" -name __pycache__ -prune -exec rm -rf {} +
 
 patch -d "$REPO_DIR/components" -p1 --forward < "$PATCH"

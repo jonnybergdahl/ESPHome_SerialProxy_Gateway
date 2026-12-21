@@ -1,6 +1,81 @@
---- a/serial_proxy/serial_proxy.cpp	2026-12-21 15:46:46.253544934 +0100
-+++ b/serial_proxy/serial_proxy.cpp	2026-12-21 15:46:46.270632177 +0100
-@@ -258,8 +258,8 @@
+--- a/api/api_connection.cpp	2026-12-21 16:32:04.608056561 +0100
++++ b/api/api_connection.cpp	2026-12-21 16:32:04.627133803 +0100
+@@ -1741,7 +1741,7 @@
+ }
+ 
+ void APIConnection::on_subscribe_serial_proxy_identity_request() {
+-#ifdef USE_SERIAL_PROXY_USB_IDENTITY
++#if defined(USE_SERIAL_PROXY_USB_IDENTITY) || defined(USE_SERIAL_PROXY_HOST_UART)
+   // Only USB ports change identity after this snapshot
+   this->flags_.serial_proxy_identity_subscription = true;
+ #endif
+--- a/api/api_connection.h	2026-12-21 16:32:04.600517397 +0100
++++ b/api/api_connection.h	2026-12-21 16:32:04.619819765 +0100
+@@ -693,7 +693,7 @@
+ #ifdef HAS_PROTO_MESSAGE_DUMP
+     uint8_t log_only_mode : 1;
+ #endif
+-#ifdef USE_SERIAL_PROXY_USB_IDENTITY
++#if defined(USE_SERIAL_PROXY_USB_IDENTITY) || defined(USE_SERIAL_PROXY_HOST_UART)
+     uint8_t serial_proxy_identity_subscription : 1;
+ #endif
+   } flags_{};  // 2 bytes; 3 with HAS_PROTO_MESSAGE_DUMP + USE_API_OUTGOING_CONNECTION + USE_SERIAL_PROXY_USB_IDENTITY
+--- a/api/api_server.cpp	2026-12-21 16:32:04.614180017 +0100
++++ b/api/api_server.cpp	2026-12-21 16:32:04.633494801 +0100
+@@ -510,7 +510,7 @@
+ }
+ #endif
+ 
+-#ifdef USE_SERIAL_PROXY_USB_IDENTITY
++#if defined(USE_SERIAL_PROXY_USB_IDENTITY) || defined(USE_SERIAL_PROXY_HOST_UART)
+ void APIServer::send_serial_proxy_identity(const SerialProxyIdentity &msg) {
+   for (auto &c : this->active_clients()) {
+     if (c->flags_.serial_proxy_identity_subscription)
+--- a/api/api_server.h	2026-12-21 16:32:04.607111936 +0100
++++ b/api/api_server.h	2026-12-21 16:32:04.626257262 +0100
+@@ -203,7 +203,7 @@
+ #ifdef USE_ZWAVE_PROXY
+   void on_zwave_proxy_request(const ZWaveProxyRequest &msg);
+ #endif
+-#ifdef USE_SERIAL_PROXY_USB_IDENTITY
++#if defined(USE_SERIAL_PROXY_USB_IDENTITY) || defined(USE_SERIAL_PROXY_HOST_UART)
+   /// Tell every subscribed client that a serial proxy port's identity changed
+   void send_serial_proxy_identity(const SerialProxyIdentity &msg);
+ #endif
+--- a/serial_proxy/serial_proxy.cpp	2026-12-21 16:32:04.671757911 +0100
++++ b/serial_proxy/serial_proxy.cpp	2026-12-21 16:32:04.675601118 +0100
+@@ -26,6 +26,10 @@
+ 
+ ESPHOME_LOG_TAG(TAG, "serial_proxy");
+ 
++#ifdef USE_SERIAL_PROXY_HOST_UART
++static constexpr uint32_t HOST_REMOVAL_CHECK_INTERVAL_MS = 1000;
++#endif
++
+ uint32_t SerialProxy::stall_loop_time = 0;
+ uint32_t SerialProxy::stall_spent_ms = 0;
+ 
+@@ -49,6 +53,19 @@
+         [this](bool connected) { this->on_usb_connection_changed_(connected); });
+   }
+ #endif
++#ifdef USE_SERIAL_PROXY_HOST_UART
++  // Nothing announces that the device of a host port was removed, so look. An interval also
++  // runs while the loop is disabled. The port is never opened again, so removal is final.
++  if (this->host_uart_ != nullptr && this->host_uart_->is_connected()) {
++    this->set_interval("removal", HOST_REMOVAL_CHECK_INTERVAL_MS, [this]() {
++      if (this->host_uart_->is_connected()) {
++        return;
++      }
++      this->cancel_interval("removal");
++      this->on_usb_connection_changed_(false);
++    });
++  }
++#endif
+ #ifdef USE_SERIAL_PROXY_TAP
+   // A tap sets itself up before this runs (its setup priority is higher), so it may
+   // already be waiting on the port -- a boot-time handshake with the device, say. Leaving
+@@ -258,8 +275,8 @@
    uart_comp->set_parity(PARITY_MAP[parity]);
    uart_comp->set_flow_control(uart_flow_control);
  
@@ -11,13 +86,10 @@
    uart_comp->load_settings(true);
  #endif
    return SerialProxyResult::SERIAL_PROXY_RESULT_OK;
-@@ -451,6 +451,32 @@
-     msg.manufacturer = StringRef(scratch.manufacturer);
-     msg.product = StringRef(scratch.product);
-     msg.serial_number = StringRef(scratch.serial_number);
-+    return;
-+  }
-+#endif
+@@ -454,11 +471,37 @@
+     return;
+   }
+ #endif
 +#ifdef USE_SERIAL_PROXY_HOST_UART
 +  // The define is global, so a port on another kind of UART also gets here
 +  if (this->host_uart_ != nullptr) {
@@ -41,11 +113,20 @@
 +    msg.manufacturer = StringRef(scratch.manufacturer);
 +    msg.product = StringRef(scratch.product);
 +    msg.serial_number = StringRef(scratch.serial_number);
-     return;
-   }
++    return;
++  }
++#endif
+   // Zero-initialized message: source NONE, no flags
+ }
  #endif
---- a/serial_proxy/serial_proxy.h	2026-12-21 15:46:46.253857184 +0100
-+++ b/serial_proxy/serial_proxy.h	2026-12-21 15:46:46.270920677 +0100
+ 
+-#ifdef USE_SERIAL_PROXY_USB_IDENTITY
++#if defined(USE_SERIAL_PROXY_USB_IDENTITY) || defined(USE_SERIAL_PROXY_HOST_UART)
+ void SerialProxy::on_usb_connection_changed_(bool connected) {
+   ESP_LOGD(TAG, "USB device %s serial proxy [%" PRIu32 "]",
+            connected ? LOG_STR_LITERAL("attached to") : LOG_STR_LITERAL("removed from"), this->instance_index_);
+--- a/serial_proxy/serial_proxy.h	2026-12-21 16:32:04.672166744 +0100
++++ b/serial_proxy/serial_proxy.h	2026-12-21 16:32:04.675989618 +0100
 @@ -32,6 +32,7 @@
  #ifdef USE_SERIAL_PROXY_HOST_UART
  namespace esphome::uart {
@@ -63,8 +144,17 @@
  #else
    struct IdentityScratch {};
  #endif
---- a/uart/__init__.py	2026-12-21 15:46:46.241886731 +0100
-+++ b/uart/__init__.py	2026-12-21 15:46:46.259552599 +0100
+@@ -296,7 +299,7 @@
+   void fill_identity_(IdentityScratch &scratch, api::SerialProxyIdentity &msg) const;
+ #endif
+ 
+-#ifdef USE_SERIAL_PROXY_USB_IDENTITY
++#if defined(USE_SERIAL_PROXY_USB_IDENTITY) || defined(USE_SERIAL_PROXY_HOST_UART)
+   /// The USB device behind this port was attached or removed; report the port's new
+   /// identity to every subscribed API client
+   void on_usb_connection_changed_(bool connected);
+--- a/uart/__init__.py	2026-12-21 16:32:04.640532923 +0100
++++ b/uart/__init__.py	2026-12-21 16:32:04.657967458 +0100
 @@ -258,7 +258,9 @@
  
  
@@ -76,8 +166,8 @@
          raise cv.Invalid("Port must be a valid device path")
      return value
  
---- a/uart/uart_component.h	2026-12-21 15:46:46.246844187 +0100
-+++ b/uart/uart_component.h	2026-12-21 15:46:46.263932222 +0100
+--- a/uart/uart_component.h	2026-12-21 16:32:04.645630838 +0100
++++ b/uart/uart_component.h	2026-12-21 16:32:04.662028206 +0100
 @@ -202,7 +202,7 @@
    // @return Flow control option.
    UARTFlowControl get_flow_control() const { return this->flow_control_; }
@@ -96,8 +186,8 @@
  
  #ifdef USE_UART_DEBUGGER
    template<typename F> void add_debug_callback(F &&callback) { this->debug_callback_.add(std::forward<F>(callback)); }
---- a/uart/uart_component_host.cpp	2026-12-21 15:46:46.246485521 +0100
-+++ b/uart/uart_component_host.cpp	2026-12-21 15:46:46.263387264 +0100
+--- a/uart/uart_component_host.cpp	2026-12-21 16:32:04.645134130 +0100
++++ b/uart/uart_component_host.cpp	2026-12-21 16:32:04.661719623 +0100
 @@ -11,11 +11,18 @@
  
  #include <cerrno>
@@ -188,7 +278,15 @@
  }
  
  void HostUartComponent::dump_config() {
-@@ -311,6 +360,61 @@
+@@ -263,6 +312,7 @@
+     this->update_error_(strerror(errno));
+     return 0;
+   }
++  this->last_error_.clear();
+   size_t result = available;
+   if (this->has_peek_)
+     result++;
+@@ -311,11 +361,70 @@
    return bits;
  }
  
@@ -250,8 +348,18 @@
  void HostUartComponent::update_error_(const std::string &error) {
    if (this->first_error_.empty()) {
      this->first_error_ = error;
---- a/uart/uart_component_host.h	2026-12-21 15:46:46.252397685 +0100
-+++ b/uart/uart_component_host.h	2026-12-21 15:46:46.269510678 +0100
+   }
+-  ESP_LOGE(TAG, "Port error: %s", error.c_str());
++  // A removed device fails every call, so log an error once until the port works again
++  if (error != this->last_error_) {
++    ESP_LOGE(TAG, "Port error: %s", error.c_str());
++    this->last_error_ = error;
++  }
+ }
+ 
+ }  // namespace esphome::uart
+--- a/uart/uart_component_host.h	2026-12-21 16:32:04.651239002 +0100
++++ b/uart/uart_component_host.h	2026-12-21 16:32:04.667581412 +0100
 @@ -2,6 +2,7 @@
  
  #ifdef USE_HOST
@@ -285,7 +393,7 @@
  class HostUartComponent final : public UARTComponent, public Component {
   public:
    ~HostUartComponent();
-@@ -21,14 +40,24 @@
+@@ -21,18 +40,29 @@
    bool read_array(uint8_t *data, size_t len) override;
    size_t available() override;
    UARTFlushResult flush() override;
@@ -310,3 +418,8 @@
    int get_modem_bits_() const;
    void check_logger_conflict() override {}
    std::string port_name_;
+   std::string first_error_;
++  std::string last_error_;
+   int file_descriptor_ = -1;
+   bool has_peek_{false};
+   uint8_t peek_byte_;
