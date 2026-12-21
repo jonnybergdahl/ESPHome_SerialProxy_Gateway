@@ -1,0 +1,126 @@
+diff -ruN a/serial_proxy/serial_proxy.cpp b/serial_proxy/serial_proxy.cpp
+--- a/serial_proxy/serial_proxy.cpp	2026-12-20 18:10:10.568534199 +0100
++++ b/serial_proxy/serial_proxy.cpp	2026-12-20 18:10:10.585050527 +0100
+@@ -258,8 +258,8 @@
+   uart_comp->set_parity(PARITY_MAP[parity]);
+   uart_comp->set_flow_control(uart_flow_control);
+ 
+-  // load_settings() is available on ESP8266 and ESP32 platforms
+-#if defined(USE_ESP8266) || defined(USE_ESP32)
++  // load_settings() is available on ESP8266, ESP32 and host platforms
++#if defined(USE_ESP8266) || defined(USE_ESP32) || defined(USE_HOST)
+   uart_comp->load_settings(true);
+ #endif
+   return SerialProxyResult::SERIAL_PROXY_RESULT_OK;
+diff -ruN a/uart/__init__.py b/uart/__init__.py
+--- a/uart/__init__.py	2026-12-20 18:10:10.557496786 +0100
++++ b/uart/__init__.py	2026-12-20 18:10:10.574137280 +0100
+@@ -258,7 +258,9 @@
+ 
+ 
+ def validate_port(value):
+-    if not re.match(r"^/(?:[^/]+/)[^/]+$", value):
++    # Any absolute path, so /dev/serial/by-id/... and udev symlinks in
++    # subfolders work too (the old pattern allowed exactly two levels).
++    if not re.match(r"^/(?:[^/]+/)*[^/]+$", value):
+         raise cv.Invalid("Port must be a valid device path")
+     return value
+ 
+diff -ruN a/uart/uart_component.h b/uart/uart_component.h
+--- a/uart/uart_component.h	2026-12-20 18:10:10.562319618 +0100
++++ b/uart/uart_component.h	2026-12-20 18:10:10.578735195 +0100
+@@ -202,7 +202,7 @@
+   // @return Flow control option.
+   UARTFlowControl get_flow_control() const { return this->flow_control_; }
+ 
+-#if defined(USE_ESP8266) || defined(USE_ESP32)
++#if defined(USE_ESP8266) || defined(USE_ESP32) || defined(USE_HOST)
+   /**
+    * Load the UART settings.
+    * @param dump_config If true (default), output the new settings to logs; otherwise, change settings quietly.
+@@ -227,7 +227,7 @@
+    * This will load the current UART interface with the latest settings (baud_rate, parity, etc).
+    */
+   void load_settings() { this->load_settings(true); }
+-#endif  // USE_ESP8266 || USE_ESP32
++#endif  // USE_ESP8266 || USE_ESP32 || USE_HOST
+ 
+ #ifdef USE_UART_DEBUGGER
+   template<typename F> void add_debug_callback(F &&callback) { this->debug_callback_.add(std::forward<F>(callback)); }
+diff -ruN a/uart/uart_component_host.cpp b/uart/uart_component_host.cpp
+--- a/uart/uart_component_host.cpp	2026-12-20 18:10:10.561896743 +0100
++++ b/uart/uart_component_host.cpp	2026-12-20 18:10:10.578358279 +0100
+@@ -122,10 +122,36 @@
+     return;
+   }
+   fcntl(this->file_descriptor_, F_SETFL, 0);
++  this->apply_settings_();
++}
++
++void HostUartComponent::load_settings(bool dump_config) {
++  if (this->file_descriptor_ == -1) {
++    ESP_LOGW(TAG, "Port not open, settings not applied");
++    return;
++  }
++  if (!this->apply_settings_()) {
++    return;
++  }
++  if (dump_config) {
++    ESP_LOGCONFIG(TAG, "UART settings reloaded");
++    this->dump_config();
++  }
++}
++
++bool HostUartComponent::apply_settings_() {
++  speed_t baud = get_baud(this->baud_rate_);
++  if (baud == B0) {
++    ESP_LOGE(TAG, "Unsupported baud rate: %d", this->baud_rate_);
++    return false;
++  }
+   struct termios options;
+-  tcgetattr(this->file_descriptor_, &options);
++  if (tcgetattr(this->file_descriptor_, &options) != 0) {
++    ESP_LOGE(TAG, "tcgetattr failed: %s", strerror(errno));
++    return false;
++  }
+   cfmakeraw(&options);
+-  options.c_cflag &= ~CRTSCTS;
++  assign_bits(options.c_cflag, CRTSCTS, this->flow_control_ == UART_FLOW_CONTROL_RTS_CTS);
+   options.c_cflag |= CREAD | CLOCAL;
+   options.c_iflag &= ~(IXOFF | IXANY);
+   // Set data bits
+@@ -165,7 +191,11 @@
+   assign_bits(options.c_cflag, CSTOPB, this->stop_bits_ == 2);
+   cfsetispeed(&options, baud);
+   cfsetospeed(&options, baud);
+-  tcsetattr(this->file_descriptor_, TCSANOW, &options);
++  if (tcsetattr(this->file_descriptor_, TCSANOW, &options) != 0) {
++    ESP_LOGE(TAG, "tcsetattr failed: %s", strerror(errno));
++    return false;
++  }
++  return true;
+ }
+ 
+ void HostUartComponent::dump_config() {
+diff -ruN a/uart/uart_component_host.h b/uart/uart_component_host.h
+--- a/uart/uart_component_host.h	2026-12-20 18:10:10.567367491 +0100
++++ b/uart/uart_component_host.h	2026-12-20 18:10:10.583877152 +0100
+@@ -21,6 +21,10 @@
+   bool read_array(uint8_t *data, size_t len) override;
+   size_t available() override;
+   UARTFlushResult flush() override;
++  /// Apply the current baud rate, data bits, parity, stop bits and flow control
++  /// to the open port (e.g. after a serial proxy client reconfigures it).
++  void load_settings(bool dump_config) override;
++  using UARTComponent::load_settings;  // also bring in the no-arg overload for convenience
+   /// Drive DTR/RTS. Returns false when the port is closed or the ioctl fails.
+   bool set_modem_control(bool dtr, bool rts);
+   bool get_dtr() const;
+@@ -29,6 +33,7 @@
+ 
+  protected:
+   void update_error_(const std::string &error);
++  bool apply_settings_();
+   int get_modem_bits_() const;
+   void check_logger_conflict() override {}
+   std::string port_name_;

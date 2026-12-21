@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" data-auth="in">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Serial Gateway</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml">
+
+  <!-- Material Symbols (https://fonts.google.com/icons) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block">
+
+  <link rel="stylesheet" href="/static/css/theme.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/gui.css">
+  <!-- The server only serves this page with a valid session, so it is always signed in. -->
+  <script src="/static/js/theme.js"></script>
+  <script src="/static/js/app.js" defer></script>
+  <script src="/static/js/search.js" defer></script>
+  <script src="/static/js/gui.js" defer></script>
+</head>
+<body>
+  <div class="app">
+
+    <!-- ===== Top bar: app icon + name left, search centre, action icons right ===== -->
+    <header class="topbar">
+      <div class="topbar-start">
+        <button class="icon-button menu-toggle" type="button" data-menu-toggle aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+          <span class="icon">menu</span>
+        </button>
+        <a class="app-title" href="#">
+          <img class="app-icon" src="/static/assets/app-icon.svg" alt="" width="32" height="32">
+          <span class="app-name" data-app-name></span>
+        </a>
+      </div>
+
+      <div class="search" data-search>
+        <div class="search-field">
+          <span class="icon">search</span>
+          <input type="search" placeholder="Search" aria-label="Search" autocomplete="off"
+                 role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list" data-search-input>
+          <kbd class="search-shortcut" data-search-shortcut>Ctrl K</kbd>
+          <button class="icon-button search-close" type="button" aria-label="Close search" data-search-close>
+            <span class="icon">close</span>
+          </button>
+        </div>
+        <ul class="search-results" id="search-results" role="listbox" aria-label="Search results" hidden data-search-results></ul>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="icon-button search-open" type="button" aria-label="Search" title="Search" data-search-open>
+          <span class="icon">search</span>
+        </button>
+        <button class="icon-button" type="button" data-theme-toggle aria-label="Theme: system" title="Theme: system">
+          <span class="icon">brightness_auto</span>
+        </button>
+
+        <div class="dropdown" data-dropdown>
+          <button class="icon-button" type="button" data-dropdown-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" aria-label="Account" title="Account">
+            <span class="icon">account_circle</span>
+          </button>
+          <div class="dropdown-menu" id="account-menu" role="menu" hidden>
+            <div class="dropdown-header" data-user-name></div>
+            <a class="dropdown-item" href="#account" role="menuitem"><span class="icon">person</span>Account</a>
+            <a class="dropdown-item" href="/logout" role="menuitem"><span class="icon">logout</span>Logout</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ===== Left menu ===== -->
+    <nav class="sidebar" id="sidebar" aria-label="Main">
+      <ul class="nav">
+        <li><a class="nav-link" href="#status"><span class="icon">usb</span>Status</a></li>
+        <li><a class="nav-link" href="#terminal"><span class="icon">terminal</span>Terminal</a></li>
+        <li class="nav-section">Gateway</li>
+        <li><a class="nav-link" href="#ports"><span class="icon">tune</span>Port settings</a></li>
+        <li><a class="nav-link" href="#system"><span class="icon">memory</span>System</a></li>
+      </ul>
+    </nav>
+    <div class="scrim"></div>
+
+    <main class="main">
+
+      <section class="page" data-page="status">
+        <header class="page-header">
+          <h1>Status</h1>
+          <p>The four USB sockets on the hub, their TCP ports and who is connected. Refreshes every 3 seconds.</p>
+        </header>
+        <div class="grid" data-sockets></div>
+        <p class="muted page-note">Raw TCP carries bytes at the fixed settings from Port settings. RFC 2217 lets the client set baud rate, framing and DTR/RTS. ESPHome sockets are used from Home Assistant.</p>
+      </section>
+
+      <section class="page" data-page="terminal" hidden>
+        <header class="page-header">
+          <h1>Terminal</h1>
+          <p>Talk to a device on a raw TCP or RFC 2217 socket, as one more client next to the others. Sockets in ESPHome mode belong to Home Assistant.</p>
+        </header>
+        <div class="card">
+          <div class="terminal-toolbar">
+            <label class="field">
+              <span>Socket</span>
+              <span class="select"><select data-term-socket></select></span>
+            </label>
+            <label class="field">
+              <span>Line ending</span>
+              <span class="select">
+                <select data-term-eol>
+                  <option value="cr">CR</option>
+                  <option value="lf">LF</option>
+                  <option value="crlf" selected>CR+LF</option>
+                  <option value="none">None</option>
+                </select>
+              </span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-term-hex>
+              <span>Hex</span>
+            </label>
+            <div class="form-actions">
+              <button class="button" type="button" data-term-connect><span class="icon">link</span><span>Connect</span></button>
+              <button class="button secondary" type="button" data-term-clear><span class="icon">clear_all</span>Clear</button>
+            </div>
+          </div>
+          <div class="terminal-output" data-term-output aria-live="polite"></div>
+          <form class="terminal-input" data-term-form>
+            <label class="field">
+              <span>Send</span>
+              <input type="text" autocomplete="off" spellcheck="false" disabled data-term-input>
+            </label>
+            <button class="button secondary" type="submit" disabled data-term-send><span class="icon">send</span>Send</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="page" data-page="ports" hidden>
+        <header class="page-header">
+          <h1>Port settings</h1>
+          <p>Each socket is in one mode, on one port. Raw TCP and RFC 2217 use TCP port 300N (socket 1 on 3001); ESPHome sockets are serial proxies in Home Assistant, through the ESPHome API on port 6053.</p>
+        </header>
+        <form data-ports-form>
+          <div class="card">
+            <header class="card-header"><span class="icon">tune</span><h2>Sockets</h2></header>
+            <div class="table-wrap">
+              <table class="table ports-table">
+                <thead>
+                  <tr>
+                    <th>Socket</th><th>Mode</th><th>Baud rate</th><th>Format</th><th>Max clients</th>
+                  </tr>
+                </thead>
+                <tbody data-ports-rows></tbody>
+              </table>
+            </div>
+            <p class="muted">Raw TCP: the serial settings are fixed. RFC 2217: they are the start values, and the client changes them. ESPHome: Home Assistant sets them.</p>
+            <p class="muted">Saving restarts ser2net and the ESPHome program when their sockets changed, which disconnects their clients.</p>
+          </div>
+          <div class="form-actions">
+            <button class="button" type="submit"><span class="icon">save</span>Save</button>
+            <span class="form-status" role="status" data-ports-status></span>
+          </div>
+        </form>
+      </section>
+
+      <section class="page" data-page="system" hidden>
+        <header class="page-header">
+          <h1>System</h1>
+          <p>The gateway itself, ser2net and the ESPHome program.</p>
+        </header>
+        <div class="grid">
+          <div class="card">
+            <header class="card-header"><span class="icon">developer_board</span><h2>Gateway</h2></header>
+            <dl class="details" data-sys-info></dl>
+          </div>
+          <div class="card">
+            <header class="card-header"><span class="icon">lan</span><h2>ser2net</h2></header>
+            <dl class="details" data-ser2net-info></dl>
+          </div>
+          <div class="card">
+            <header class="card-header"><span class="icon">home_iot_device</span><h2>ESPHome</h2></header>
+            <dl class="details" data-esphome-info></dl>
+          </div>
+        </div>
+        <div class="card log-card">
+          <header class="card-header"><span class="icon">receipt_long</span><h2>Log</h2>
+            <div class="field log-select"><span class="select"><select data-log-unit aria-label="Log">
+              <option value="ser2net">ser2net</option>
+              <option value="esphome">ESPHome</option>
+            </select></span></div>
+            <button class="icon-button card-header-action" type="button" data-log-refresh aria-label="Refresh log" title="Refresh log">
+              <span class="icon">refresh</span>
+            </button>
+          </header>
+          <pre class="log-output" data-log></pre>
+        </div>
+      </section>
+
+      <!-- Reached from the account menu, not the left menu -->
+      <section class="page" data-page="account" hidden>
+        <header class="page-header">
+          <h1>Account</h1>
+          <p>The account that manages this gateway.</p>
+        </header>
+        <div class="card">
+          <header class="card-header"><span class="icon">person</span><h2>Account</h2></header>
+          <dl class="details">
+            <dt>User name</dt>
+            <dd data-user-name></dd>
+          </dl>
+        </div>
+        <form class="card" data-password-form novalidate>
+          <header class="card-header"><span class="icon">password</span><h2>Change password</h2></header>
+          <div class="form-grid">
+            <label class="field">
+              <span>Current password</span>
+              <input name="current" type="password" autocomplete="current-password" required>
+            </label>
+            <label class="field">
+              <span>New password</span>
+              <input name="new" type="password" autocomplete="new-password" required>
+              <small class="field-hint">At least 8 characters. Other signed-in browsers are signed out.</small>
+            </label>
+            <label class="field">
+              <span>Repeat new password</span>
+              <input name="new2" type="password" autocomplete="new-password" required>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button class="button" type="submit"><span class="icon">save</span>Change password</button>
+            <span class="form-status" role="status" data-password-status></span>
+          </div>
+        </form>
+      </section>
+
+    </main>
+
+    <footer class="footer">
+      <p><span data-app-name></span>, Copyright&copy; <span data-year></span>, Jonny Bergdahl, <a href="https://github.com/jonnybergdahl/ESPHome_SerialProxy_Gateway">GitHub</a></p>
+    </footer>
+
+  </div>
+
+  <script>
+    for (const el of document.querySelectorAll("[data-app-name]")) el.textContent = document.title;
+    document.querySelector("[data-year]").textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>

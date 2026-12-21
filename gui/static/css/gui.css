@@ -1,0 +1,200 @@
+/*
+ * Serial Gateway parts on top of the template's app.css.
+ * Colours come only from the tokens in theme.css.
+ */
+
+/* .field and other components set display, which would override the hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.page-note {
+  margin-top: var(--space-4);
+  font-size: 0.85rem;
+}
+
+/* ---------- Status: one card per socket ---------- */
+
+.card-header .card-header-meta {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.card-header .icon.is-off {
+  color: var(--color-text-muted);
+}
+
+.socket-device {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+}
+
+.socket-device.is-empty {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.details dd {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Port settings table ---------- */
+
+.ports-table th,
+.ports-table td {
+  padding-left: var(--space-2);
+  padding-right: var(--space-2);
+  vertical-align: middle;
+}
+
+.ports-table .field {
+  width: 64px;
+}
+
+.ports-table .field.is-mid {
+  width: 96px;
+}
+
+.ports-table .field.is-wide {
+  width: 104px;
+}
+
+.ports-table .field.is-mode {
+  width: 120px;
+}
+
+.ports-table tr.is-esphome .field:not(.is-mode) {
+  opacity: 0.45;
+}
+
+.ports-table input[type="number"] {
+  padding-right: var(--space-1);
+}
+
+.card > .form-actions {
+  margin-top: var(--space-4);
+}
+
+/* ---------- Terminal ---------- */
+
+.terminal-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
+
+.terminal-toolbar .field {
+  width: 150px;
+}
+
+.terminal-toolbar .check {
+  align-self: center;
+  margin-top: var(--space-4);
+}
+
+.terminal-toolbar .form-actions {
+  margin-left: auto;
+}
+
+.terminal-output,
+.log-output {
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow: auto;
+}
+
+.terminal-output {
+  height: 40vh;
+  min-height: 200px;
+}
+
+.terminal-output .is-sent {
+  color: var(--color-accent);
+}
+
+.terminal-output .is-info {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.terminal-input {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.terminal-input .field {
+  flex: 1;
+}
+
+.terminal-input .field input {
+  font-family: var(--font-mono);
+}
+
+/* ---------- System ---------- */
+
+.log-card {
+  margin-top: var(--space-4);
+}
+
+.card-header .card-header-action {
+  margin-left: auto;
+}
+
+.card-header .log-select {
+  width: 136px;
+  margin-left: auto;
+}
+
+.card-header .log-select + .card-header-action {
+  margin-left: 0;
+}
+
+.log-output {
+  max-height: 45vh;
+  font-size: 12px;
+}
+
+.state-icon {
+  font-size: 18px;
+  vertical-align: -4px;
+  margin-right: var(--space-1);
+  color: var(--color-accent);
+}
+
+.state-icon.is-bad {
+  color: var(--color-error);
+}
+
+@media (max-width: 560px) {
+  .terminal-toolbar .field {
+    width: 100%;
+  }
+
+  .terminal-toolbar .form-actions {
+    margin-left: 0;
+  }
+}
+
+.form-status.is-error {
+  color: var(--color-error);
+}

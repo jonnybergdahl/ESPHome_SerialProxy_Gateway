@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-auth="out">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Serial Gateway</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml">
+
+  <!-- Material Symbols (https://fonts.google.com/icons) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block">
+
+  <link rel="stylesheet" href="/static/css/theme.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/gui.css">
+  <!-- Signed out: the page follows the OS theme (see js/theme.js). -->
+  <script src="/static/js/theme.js"></script>
+</head>
+<body>
+  <!--
+    Sign-in, or creating the account on first start. The server decides which:
+    GET /api/auth-state says whether an account exists, and /api/setup only works while none does.
+  -->
+  <div class="login">
+    <form class="login-card" data-login-form novalidate>
+      <h1 class="login-title">
+        <img class="app-icon" src="/static/assets/app-icon.svg" alt="" width="40" height="40">
+        <span data-app-name></span>
+      </h1>
+      <p class="muted" data-setup-only hidden>First start: create the account that manages this gateway.</p>
+      <label class="field">
+        <span>User name</span>
+        <input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input name="password" type="password" autocomplete="current-password" required>
+        <small class="field-hint" data-setup-only hidden>At least 8 characters.</small>
+      </label>
+      <label class="field" data-setup-only hidden>
+        <span>Repeat password</span>
+        <input name="password2" type="password" autocomplete="new-password">
+      </label>
+      <p class="field-error" data-login-error role="alert" hidden></p>
+      <button class="button" type="submit">
+        <span class="icon" data-submit-icon>login</span><span data-submit-label>Sign in</span>
+      </button>
+    </form>
+  </div>
+
+  <script>
+    (function () {
+      for (const el of document.querySelectorAll("[data-app-name]")) el.textContent = document.title;
+
+      const form = document.querySelector("[data-login-form]");
+      const error = document.querySelector("[data-login-error]");
+      const button = form.querySelector("button");
+      let setup = false;
+
+      function showError(text) {
+        error.textContent = text;
+        error.hidden = !text;
+      }
+
+      fetch("/api/auth-state").then((r) => r.json()).then((state) => {
+        setup = state.setup;
+        for (const el of document.querySelectorAll("[data-setup-only]")) el.hidden = !setup;
+        if (setup) {
+          form.elements.password.autocomplete = "new-password";
+          document.querySelector("[data-submit-icon]").textContent = "person_add";
+          document.querySelector("[data-submit-label]").textContent = "Create account";
+        }
+        form.elements.username.focus();
+      });
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const username = form.elements.username.value.trim();
+        const password = form.elements.password.value;
+        if (!username || !password) return showError("Enter a user name and a password.");
+        if (setup) {
+          if (password.length < 8) return showError("The password needs at least 8 characters.");
+          if (password !== form.elements.password2.value) return showError("The passwords don't match.");
+        }
+        showError("");
+        button.disabled = true;
+        try {
+          const r = await fetch(setup ? "/api/setup" : "/api/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok && j.ok) {
+            location.href = "/";
+            return;
+          }
+          showError(j.error || "Sign-in failed.");
+          form.elements.password.select();
+        } catch {
+          showError("The gateway didn't answer.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

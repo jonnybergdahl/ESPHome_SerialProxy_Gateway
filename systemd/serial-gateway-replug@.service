@@ -1,0 +1,14 @@
+# Restarts the ESPHome program when a USB device appears in a HAT socket that is
+# in ESPHome mode. The program opens its ports only when it starts, and after a
+# replug it keeps the old, dead device: clients can connect but get no data.
+# The restart also drops the clients of the other sockets for a few seconds.
+# Started by udev/90-serial-gateway.rules; the instance is the socket, e.g. port1.
+# try-restart does nothing when the program isn't running, such as during boot.
+
+[Unit]
+Description=Reopen socket %i in the ESPHome program
+ConditionPathIsSymbolicLink=/var/lib/serial-gateway/esphome/%i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block try-restart serial-gateway.service

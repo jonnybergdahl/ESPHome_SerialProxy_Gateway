@@ -1,0 +1,47 @@
+%YAML 1.1
+---
+# Fixed TCP port per USB socket on the hub HAT (ser2net 4.x YAML): socket N
+# is on port 300N. setup/install.sh copies this to /etc/ser2net.yaml; the web
+# GUI then rewrites it from the mode and settings chosen there (raw TCP or
+# RFC 2217 on the same port; sockets in ESPHome mode are left out).
+# Without the GUI, edit /etc/ser2net.yaml and restart ser2net.
+#
+# /dev/serial-gateway/portN comes from udev/90-serial-gateway.rules and
+# follows the socket, so any device plugged into socket N is on these ports.
+# ser2net only opens the device when a client connects. On an empty socket
+# the client gets "Device open failure: Value or file not found" (ser2net's
+# fixed text for a missing device) and is disconnected.
+#
+# Up to 4 clients can share a TCP port (max-connections): everything the
+# device sends goes to all of them, and what any of them sends goes to the
+# device. They share the settings (an RFC 2217 baud change applies to all),
+# and one client that stops reading holds up the others. A 5th client kicks
+# one of the others off.
+#
+# Clients (serialx, terminal apps):
+#   socket://<host>:300N    raw bytes, fixed at the settings below
+#   rfc2217://<host>:300N   the client sets baud rate, framing, DTR/RTS;
+#                           put telnet(rfc2217), before tcp in the accepter
+#
+# To tie a TCP port to one device instead of a socket, use its
+# /dev/serial/by-id/... path as the device.
+
+connection: &socket1
+  accepter: tcp,3001
+  options: {kickolduser: true, max-connections: 4}
+  connector: serialdev,/dev/serial-gateway/port1,9600n81,local
+
+connection: &socket2
+  accepter: tcp,3002
+  options: {kickolduser: true, max-connections: 4}
+  connector: serialdev,/dev/serial-gateway/port2,9600n81,local
+
+connection: &socket3
+  accepter: tcp,3003
+  options: {kickolduser: true, max-connections: 4}
+  connector: serialdev,/dev/serial-gateway/port3,9600n81,local
+
+connection: &socket4
+  accepter: tcp,3004
+  options: {kickolduser: true, max-connections: 4}
+  connector: serialdev,/dev/serial-gateway/port4,9600n81,local
