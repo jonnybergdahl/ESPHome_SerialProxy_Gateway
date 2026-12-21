@@ -1,6 +1,5 @@
-diff -ruN a/serial_proxy/serial_proxy.cpp b/serial_proxy/serial_proxy.cpp
---- a/serial_proxy/serial_proxy.cpp	2026-12-20 18:10:10.568534199 +0100
-+++ b/serial_proxy/serial_proxy.cpp	2026-12-20 18:10:10.585050527 +0100
+--- a/serial_proxy/serial_proxy.cpp	2026-11-21 12:31:48.000000000 +0100
++++ b/serial_proxy/serial_proxy.cpp	2026-12-21 13:17:15.000000000 +0100
 @@ -258,8 +258,8 @@
    uart_comp->set_parity(PARITY_MAP[parity]);
    uart_comp->set_flow_control(uart_flow_control);
@@ -12,9 +11,58 @@ diff -ruN a/serial_proxy/serial_proxy.cpp b/serial_proxy/serial_proxy.cpp
    uart_comp->load_settings(true);
  #endif
    return SerialProxyResult::SERIAL_PROXY_RESULT_OK;
-diff -ruN a/uart/__init__.py b/uart/__init__.py
---- a/uart/__init__.py	2026-12-20 18:10:10.557496786 +0100
-+++ b/uart/__init__.py	2026-12-20 18:10:10.574137280 +0100
+@@ -451,6 +451,30 @@
+     msg.manufacturer = StringRef(scratch.manufacturer);
+     msg.product = StringRef(scratch.product);
+     msg.serial_number = StringRef(scratch.serial_number);
++    return;
++  }
++#endif
++#if defined(USE_SERIAL_PROXY_HOST_UART) && !defined(USE_SERIAL_PROXY_USB_IDENTITY)
++  if (this->host_uart_ != nullptr) {
++    // A port that could not be opened is reported as an empty USB socket, so clients skip it
++    if (!this->host_uart_->is_open()) {
++      msg.source = api::enums::SERIAL_PROXY_IDENTITY_SOURCE_USB;
++      return;
++    }
++    if (!this->host_uart_->get_usb_info(scratch)) {
++      return;  // Not a USB port: no identity
++    }
++    msg.source = api::enums::SERIAL_PROXY_IDENTITY_SOURCE_USB;
++    msg.flags = api::enums::SERIAL_PROXY_IDENTITY_FLAG_CONNECTED;
++    msg.usb.vendor_id = scratch.vendor_id;
++    msg.usb.product_id = scratch.product_id;
++    msg.usb.bcd_device = scratch.bcd_device;
++    msg.usb.interface_number = scratch.interface_number;
++    msg.usb.interface_class = scratch.interface_class;
++    msg.usb.port_number = scratch.port_number;
++    msg.manufacturer = StringRef(scratch.manufacturer);
++    msg.product = StringRef(scratch.product);
++    msg.serial_number = StringRef(scratch.serial_number);
+     return;
+   }
+ #endif
+--- a/serial_proxy/serial_proxy.h	2026-11-21 12:31:48.000000000 +0100
++++ b/serial_proxy/serial_proxy.h	2026-12-21 13:17:15.000000000 +0100
+@@ -32,6 +32,7 @@
+ #ifdef USE_SERIAL_PROXY_HOST_UART
+ namespace esphome::uart {
+ class HostUartComponent;
++struct HostUsbInfo;
+ }  // namespace esphome::uart
+ #endif
+ 
+@@ -288,6 +289,8 @@
+ #ifdef USE_API
+ #ifdef USE_SERIAL_PROXY_USB_IDENTITY
+   using IdentityScratch = usb_host::UsbDeviceInfo;
++#elif defined(USE_SERIAL_PROXY_HOST_UART)
++  using IdentityScratch = uart::HostUsbInfo;
+ #else
+   struct IdentityScratch {};
+ #endif
+--- a/uart/__init__.py	2026-11-21 12:31:48.000000000 +0100
++++ b/uart/__init__.py	2026-12-21 13:17:15.000000000 +0100
 @@ -258,7 +258,9 @@
  
  
@@ -26,9 +74,8 @@ diff -ruN a/uart/__init__.py b/uart/__init__.py
          raise cv.Invalid("Port must be a valid device path")
      return value
  
-diff -ruN a/uart/uart_component.h b/uart/uart_component.h
---- a/uart/uart_component.h	2026-12-20 18:10:10.562319618 +0100
-+++ b/uart/uart_component.h	2026-12-20 18:10:10.578735195 +0100
+--- a/uart/uart_component.h	2026-11-21 12:31:48.000000000 +0100
++++ b/uart/uart_component.h	2026-12-21 13:17:15.000000000 +0100
 @@ -202,7 +202,7 @@
    // @return Flow control option.
    UARTFlowControl get_flow_control() const { return this->flow_control_; }
@@ -47,14 +94,69 @@ diff -ruN a/uart/uart_component.h b/uart/uart_component.h
  
  #ifdef USE_UART_DEBUGGER
    template<typename F> void add_debug_callback(F &&callback) { this->debug_callback_.add(std::forward<F>(callback)); }
-diff -ruN a/uart/uart_component_host.cpp b/uart/uart_component_host.cpp
---- a/uart/uart_component_host.cpp	2026-12-20 18:10:10.561896743 +0100
-+++ b/uart/uart_component_host.cpp	2026-12-20 18:10:10.578358279 +0100
-@@ -122,10 +122,36 @@
+--- a/uart/uart_component_host.cpp	2026-11-21 12:31:48.000000000 +0100
++++ b/uart/uart_component_host.cpp	2026-12-21 13:17:29.000000000 +0100
+@@ -11,7 +11,10 @@
+ 
+ #include <cerrno>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
++#include <filesystem>
++#include <fstream>
+ #include <unistd.h>
+ #include <fcntl.h>
+ #include <termios.h>
+@@ -122,10 +125,81 @@
      return;
    }
    fcntl(this->file_descriptor_, F_SETFL, 0);
 +  this->apply_settings_();
++}
++
++namespace {
++std::string read_sysfs(const std::filesystem::path &path) {
++  std::ifstream file(path);
++  std::string value;
++  std::getline(file, value);
++  return value;
++}
++uint16_t read_sysfs_number(const std::filesystem::path &path, int base) {
++  return static_cast<uint16_t>(strtoul(read_sysfs(path).c_str(), nullptr, base));
++}
++}  // namespace
++
++bool HostUartComponent::get_usb_info(HostUsbInfo &info) const {
++  namespace fs = std::filesystem;
++  std::error_code ec;
++  // The configured port is often a udev symlink; sysfs only knows the real name
++  const fs::path tty = fs::canonical(this->port_name_, ec);
++  if (ec) {
++    return false;
++  }
++  const fs::path port = fs::canonical(fs::path("/sys/class/tty") / tty.filename() / "device", ec);
++  if (ec) {
++    return false;
++  }
++  // cdc_acm hangs the tty on the USB interface, usb-serial drivers on a port below it
++  fs::path interface = port;
++  while (!fs::exists(interface / "bInterfaceNumber", ec)) {
++    if (!interface.has_relative_path()) {
++      return false;
++    }
++    interface = interface.parent_path();
++  }
++  const fs::path device = interface.parent_path();
++  info.vendor_id = read_sysfs_number(device / "idVendor", 16);
++  info.product_id = read_sysfs_number(device / "idProduct", 16);
++  info.bcd_device = read_sysfs_number(device / "bcdDevice", 16);
++  info.manufacturer = read_sysfs(device / "manufacturer");
++  info.product = read_sysfs(device / "product");
++  info.serial_number = read_sysfs(device / "serial");
++  info.interface_number = read_sysfs_number(interface / "bInterfaceNumber", 16);
++  info.interface_class = read_sysfs_number(interface / "bInterfaceClass", 16);
++  info.port_number = read_sysfs_number(port / "port_number", 10);
++  return info.vendor_id != 0;
 +}
 +
 +void HostUartComponent::load_settings(bool dump_config) {
@@ -89,7 +191,7 @@ diff -ruN a/uart/uart_component_host.cpp b/uart/uart_component_host.cpp
    options.c_cflag |= CREAD | CLOCAL;
    options.c_iflag &= ~(IXOFF | IXANY);
    // Set data bits
-@@ -165,7 +191,11 @@
+@@ -165,7 +239,11 @@
    assign_bits(options.c_cflag, CSTOPB, this->stop_bits_ == 2);
    cfsetispeed(&options, baud);
    cfsetospeed(&options, baud);
@@ -102,10 +204,37 @@ diff -ruN a/uart/uart_component_host.cpp b/uart/uart_component_host.cpp
  }
  
  void HostUartComponent::dump_config() {
-diff -ruN a/uart/uart_component_host.h b/uart/uart_component_host.h
---- a/uart/uart_component_host.h	2026-12-20 18:10:10.567367491 +0100
-+++ b/uart/uart_component_host.h	2026-12-20 18:10:10.583877152 +0100
-@@ -21,6 +21,10 @@
+--- a/uart/uart_component_host.h	2026-11-21 12:31:48.000000000 +0100
++++ b/uart/uart_component_host.h	2026-12-21 13:17:15.000000000 +0100
+@@ -2,6 +2,7 @@
+ 
+ #ifdef USE_HOST
+ 
++#include <string>
+ #include <utility>
+ 
+ #include "esphome/core/component.h"
+@@ -10,6 +11,19 @@
+ 
+ namespace esphome::uart {
+ 
++/// What Linux knows about the USB device behind a serial port
++struct HostUsbInfo {
++  uint16_t vendor_id{0};
++  uint16_t product_id{0};
++  uint16_t bcd_device{0};
++  uint8_t interface_number{0};
++  uint8_t interface_class{0};
++  uint8_t port_number{0};
++  std::string manufacturer;
++  std::string product;
++  std::string serial_number;
++};
++
+ class HostUartComponent final : public UARTComponent, public Component {
+  public:
+   ~HostUartComponent();
+@@ -21,14 +35,24 @@
    bool read_array(uint8_t *data, size_t len) override;
    size_t available() override;
    UARTFlushResult flush() override;
@@ -116,7 +245,13 @@ diff -ruN a/uart/uart_component_host.h b/uart/uart_component_host.h
    /// Drive DTR/RTS. Returns false when the port is closed or the ioctl fails.
    bool set_modem_control(bool dtr, bool rts);
    bool get_dtr() const;
-@@ -29,6 +33,7 @@
+   bool get_rts() const;
++  /// Whether the port could be opened
++  bool is_open() const { return this->file_descriptor_ != -1; }
++  /// Read the USB identity of the device behind the port from sysfs.
++  /// Returns false for a port that is not on USB, and on systems without sysfs.
++  bool get_usb_info(HostUsbInfo &info) const;
+   void set_name(std::string port_name) { this->port_name_ = std::move(port_name); }
  
   protected:
    void update_error_(const std::string &error);

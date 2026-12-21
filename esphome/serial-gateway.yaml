@@ -20,7 +20,7 @@ esphome:
   friendly_name: Serial Gateway
 
 # Patched uart + serial_proxy so client baud/parity changes are applied on
-# host. Run tools/prepare-components.sh first; see README.
+# host and clients see which USB device is behind each port. Run tools/prepare-components.sh first; see README.
 external_components:
   - source:
       type: local
@@ -44,10 +44,11 @@ api:
 # GUI keeps in /var/lib/serial-gateway/esphome/: portN points at
 # /dev/serial-gateway/portN (the udev name) only while socket N is in ESPHome
 # mode, so ESPHome never opens a socket that ser2net serves. Changing modes
-# restarts the program; no rebuild needed. The other sockets are still listed
-# to clients, as failed ports.
-# A socket that is empty when the program starts has its uart marked failed
-# until the next restart (see the plan: udev restart or a reopen patch).
+# restarts the program; no rebuild needed. The other sockets, and empty ones,
+# are reported as ports without a device (needs the patched components), so
+# Home Assistant doesn't list them.
+# The program opens its ports only when it starts; a udev rule restarts it when
+# a device is plugged in.
 # port_type: USB_SERIAL is only accepted for ESP32 usb_uart channels, so
 # host ports use TTL (the type is only a label for clients).
 # baud_rate is the setting at start; clients change it at runtime (needs the

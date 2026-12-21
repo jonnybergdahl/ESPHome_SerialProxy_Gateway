@@ -27,7 +27,7 @@ flowchart LR
 
 - **One owner per socket:** ser2net's config leaves out the ESPHome sockets. The ESPHome program opens `/var/lib/serial-gateway/esphome/portN`, a link the GUI only creates for sockets in ESPHome mode. Changing modes needs no rebuild.
 - **The ESPHome program runs only when needed:** while at least one socket is in ESPHome mode. Avahi announces it to Home Assistant only while it runs.
-- **All four proxies are always listed:** a client sees "Socket 1" to "Socket 4", and the ones that aren't in ESPHome mode are failed ports.
+- **All four proxies are always in the API:** a client sees "Socket 1" to "Socket 4". Sockets that aren't in ESPHome mode, or were empty when the program started, are reported as ports without a device, and Home Assistant leaves them out of its list.
 - **Sharing:** up to 4 clients (configurable) can share a raw TCP or RFC 2217 socket. An ESPHome serial proxy takes one client at a time.
 
 ## Install
@@ -80,7 +80,7 @@ The Waveshare 4-port HAT didn't work with a Zero 2 W here: its hub kept dropping
 | `avahi/serial-gateway.service` | Template for the ESPHome mDNS record, so Home Assistant discovers the box |
 | `udev/90-serial-gateway.rules` | Names the HAT sockets `/dev/serial-gateway/port1`–`port4`, and puts USB serial ports in raw mode without echo when they appear |
 | `udev/serial-raw.py` | Turns off echo on a new serial port right after opening it; run by the udev rules |
-| `patches/host-uart-load-settings.patch`, `tools/prepare-components.sh` | Patched ESPHome `uart` + `serial_proxy` so client baud changes work on host (see below) |
+| `patches/host-uart-load-settings.patch`, `tools/prepare-components.sh` | Patched ESPHome `uart` + `serial_proxy`, so on host client baud changes work and clients see the USB device behind each port (see below) |
 | `tools/serial-echo/` | Test firmware for an ESP32-S3 with native USB: echoes lines and reports the baud rate and DTR/RTS the host sets |
 
 ## Web GUI
@@ -122,7 +122,7 @@ Pi Zero W v1.1, Raspberry Pi OS Lite 32-bit (trixie), ser2net 4.6.4, Waveshare 4
 | Sharing | Two clients on one port both see all output |
 | ESPHome build | ESPHome 2026.11.0 installs from piwheels without compiling anything (22 min) and compiles in 11 min; the program is about 940 KB |
 | ESPHome mode | Echo through the API at 9600 and 115200; the device sees the baud changes and DTR/RTS. The mDNS record is announced while it runs |
-| Home Assistant | 2026.12.3 discovers the box, adds it without asking for a key and sets its own; after that, connections without that key are refused. All four sockets are listed under **Settings** > **Connectivity** > **Serial**, also those not in ESPHome mode, which don't work there. An integration can open Socket 1 and set its baud rate |
+| Home Assistant | 2026.12.3 discovers the box, adds it without asking for a key and sets its own; after that, connections without that key are refused. **Settings** > **Connectivity** > **Serial** lists the device in an ESPHome socket under its own name ("TinyS3 — Unexpected Maker"); other and empty sockets are left out. An integration can open the port and set its baud rate. An unplugged device stays listed until the program restarts |
 | Replug | In ESPHome mode the program keeps the old, dead device, so a udev rule restarts it when a device is plugged in. Echo then works again and Home Assistant reconnects by itself. The restart disconnects clients of the other ESPHome sockets for a few seconds |
 | Echo at plug-in | A device's start message no longer comes back to it: 20 of 20 reconnects clean with `serial-raw.py`, 7 of 10 with `stty`, which is too slow on a Zero |
 | Reboot | ESPHome mode, the key and the mDNS record survive, and Home Assistant reconnects by itself |
@@ -152,11 +152,12 @@ The same tests straight from serialx to the TinyS3 (no gateway) apply baud, pari
 
 In stock ESPHome 2026.11.0, `SerialProxy::configure()` stores the new settings but calls `load_settings()` only under `#if defined(USE_ESP8266) || defined(USE_ESP32)`, and `HostUartComponent` has no `load_settings()` that re-runs `tcsetattr`.
 
-[patches/host-uart-load-settings.patch](patches/host-uart-load-settings.patch) fixes that:
+[patches/host-uart-load-settings.patch](patches/host-uart-load-settings.patch) fixes that, and more:
 
 - `uart_component.h`: declares `load_settings()` for `USE_HOST` too.
 - `uart_component_host.*`: the termios setup moves from `setup()` into `apply_settings_()`, which `load_settings()` calls again on the open port. RTS/CTS flow control is now honored instead of always being turned off.
 - `serial_proxy.cpp`: calls `load_settings()` on `USE_HOST` too.
+- `serial_proxy.*` and `uart_component_host.*`: report the USB device behind each port (names, IDs and serial number from `/sys`), and a port that couldn't be opened as one without a device. Home Assistant names the ports after that and leaves out the ones without a device. Stock ESPHome only does this for USB ports on an ESP32.
 - `uart/__init__.py`: allows port paths with more than two levels, such as `/var/lib/serial-gateway/esphome/port1`. Stock ESPHome only accepts paths like `/dev/ttyUSB0`.
 
 `tools/prepare-components.sh` copies `uart` and `serial_proxy` from the installed ESPHome into `components/` (git-ignored, since it's ESPHome's GPLv3 source) and applies the patch. `esphome/serial-gateway.yaml` loads them as `external_components`. Run the script again after upgrading ESPHome, and drop it once the fix is in ESPHome.
@@ -170,4 +171,4 @@ Tested through the proxy with the TinyS3: 9600 8E1, 57600 8O2, 19200 7N1 and 230
 
 ## Open questions
 
-- Can the ESPHome API leave out the sockets that aren't in ESPHome mode?
+- Does an ordinary USB hub on an OTG cable work instead of the HAT? The HAT is a USB hub too, so a hub's first four ports should get the same socket names. Not tested yet.
