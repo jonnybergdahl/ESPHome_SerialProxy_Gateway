@@ -99,8 +99,8 @@ Until the account is created, anyone who can reach the gateway can create it, so
 | Page | What it does |
 |---|---|
 | Status | One card per HAT socket: the device (product, tty, driver, USB ID, serial number), its mode, address or port, and connected clients. Refreshes every 3 seconds |
-| Terminal | Browser terminal on a raw TCP or RFC 2217 socket, as one more client. Line ending CR, LF, CR+LF or none, and a hex view |
-| Port settings | Per socket: mode, baud rate, format (such as 8N1) and max clients. Saving updates `/etc/ser2net.yaml` and the ESPHome links, and restarts ser2net or the ESPHome program if its part changed, which disconnects its clients |
+| Terminal | Browser terminal on a raw TCP or RFC 2217 socket, as one more client. Line ending CR, LF, CR+LF or none, and a hex view. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally |
+| Port settings | Per socket: mode, baud rate, format (such as 8N1), RTS/CTS flow control and max clients. Saving updates `/etc/ser2net.yaml` and the ESPHome links, and restarts ser2net or the ESPHome program if its part changed, which disconnects its clients |
 | System | Host name, addresses, Wi-Fi signal, uptime, load, memory, CPU temperature, state and version of ser2net and the ESPHome program, and their logs |
 | Account | The user name, and changing the password (signs out other browsers) |
 
@@ -127,7 +127,7 @@ Pi Zero W v1.1, Raspberry Pi OS Lite 32-bit (trixie), ser2net 4.6.4, Waveshare 4
 | Echo at plug-in | A device's start message no longer comes back to it: 20 of 20 reconnects clean with `serial-raw.py`, 7 of 10 with `stty`, which is too slow on a Zero |
 | Reboot | ESPHome mode, the key and the mDNS record survive, and Home Assistant reconnects by itself |
 | Changing modes | Socket 1 through raw TCP, RFC 2217 and ESPHome from the GUI; each time only that mode answers, and saving takes about 2 seconds |
-| Web GUI | First-start account setup, sign-in, Status (TinyS3 and a CP2104), terminal echo, saving settings with a ser2net restart, and the System page all work |
+| Web GUI | First-start account setup, sign-in, Status (TinyS3 and a CP2104), terminal echo, saving settings with a ser2net restart, and the System page all work. RTS and DTR reach the TinyS3, and Bootloader puts an ESP32 board (CP2104) in download mode, over both raw TCP and RFC 2217 sockets |
 
 ### ESPHome program on macOS
 

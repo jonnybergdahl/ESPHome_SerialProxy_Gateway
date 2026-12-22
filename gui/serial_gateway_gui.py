@@ -12,7 +12,8 @@ Each HAT socket is in one mode:
   /var/lib/serial-gateway/esphome/ that the ESPHome program opens (ESPHome
   sockets only), then restarts whichever of the two changed.
 - Terminal: a browser terminal on a raw or RFC 2217 socket (one more client
-  on its port, see max-connections).
+  on its port, see max-connections). Its RTS, DTR and Bootloader buttons go
+  through ser2net's admin interface, which only listens on this box.
 - System: host name, addresses, Wi-Fi signal, uptime, service logs.
 
 - Account: one user name and password, created in the browser on first
@@ -42,6 +43,7 @@ from aiohttp import WSMsgType, web
 SOCKETS = (1, 2, 3, 4)
 PORT_BASE = 3000  # socket N: TCP port 300N in raw and RFC 2217 mode
 ESPHOME_API_PORT = 6053
+SER2NET_ADMIN_PORT = 3000  # 127.0.0.1 only
 MODES = ("raw", "rfc2217", "esphome")
 SESSION_HOURS = 12
 
@@ -56,7 +58,8 @@ ESPHOME_UNIT = "serial-gateway"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 BAUD_RATES = (300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
-DEFAULT_PORT = {"mode": "raw", "baud": 9600, "bits": 8, "parity": "n", "stop": 1, "max_clients": 4}
+DEFAULT_PORT = {"mode": "raw", "baud": 9600, "bits": 8, "parity": "n", "stop": 1, "flow": "none",
+                "max_clients": 4}
 
 
 # ---------------------------------------------------------------- config
@@ -125,6 +128,9 @@ def validate_port(p):
     out["stop"] = int(p["stop"])
     if out["stop"] not in (1, 2):
         raise ValueError("stop bits must be 1 or 2")
+    out["flow"] = str(p.get("flow", "none"))
+    if out["flow"] not in ("none", "rtscts"):
+        raise ValueError("flow control must be none or rtscts")
     out["max_clients"] = int(p["max_clients"])
     if not 1 <= out["max_clients"] <= 8:
         raise ValueError("max clients must be 1-8")
@@ -144,6 +150,10 @@ def render_ser2net(cfg):
         "# when every socket is in ESPHome mode. This one does nothing.",
         "define: &gateway serial-gateway",
         "",
+        "# The GUI's terminal sets DTR and RTS through this.",
+        "admin:",
+        f"  accepter: tcp,127.0.0.1,{SER2NET_ADMIN_PORT}",
+        "",
     ]
     for n in SOCKETS:
         p = cfg["ports"][str(n)]
@@ -152,12 +162,14 @@ def render_ser2net(cfg):
         accepter = f"tcp,{PORT_BASE + n}"
         if p["mode"] == "rfc2217":
             accepter = "telnet(rfc2217)," + accepter
-        settings = f"{p['baud']}{p['parity']}{p['bits']}{p['stop']}"
+        settings = f"{p['baud']}{p['parity']}{p['bits']}{p['stop']},local"
+        if p["flow"] == "rtscts":
+            settings += ",rtscts"
         lines += [
             f"connection: &socket{n}",
             f"  accepter: {accepter}",
             f"  options: {{kickolduser: true, max-connections: {p['max_clients']}}}",
-            f"  connector: serialdev,{DEV_DIR}/port{n},{settings},local",
+            f"  connector: serialdev,{DEV_DIR}/port{n},{settings}",
             "",
         ]
     return "\n".join(lines)
@@ -592,12 +604,69 @@ class Telnet:
         return data.replace(b"\xff", b"\xff\xff")
 
 
+class LineError(Exception):
+    pass
+
+
+async def set_lines(n, steps):
+    """Set DTR/RTS on a socket that has a client, through ser2net's admin interface.
+
+    steps: [(controls, seconds to wait afterwards), ...], all on one connection.
+    """
+    async def until_prompt():
+        return (await asyncio.wait_for(reader.readuntil(b"-> "), 3)).decode(errors="replace")
+
+    writer = None
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection("127.0.0.1", SER2NET_ADMIN_PORT), 3)
+        await until_prompt()
+        for controls, wait in steps:
+            writer.write(f"setportcontrol socket{n} {controls}\r\n".encode())
+            answer = await until_prompt()
+            for line in answer.splitlines():
+                if line.lower().startswith("error"):
+                    raise LineError(line.split(":", 1)[-1].strip())
+            if wait:
+                await asyncio.sleep(wait)
+    except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as e:
+        raise LineError(f"ser2net doesn't answer ({e or type(e).__name__})")
+    finally:
+        if writer:
+            writer.close()
+
+
+# The usual auto-reset circuit on ESP32 and ESP8266 boards: RTS alone holds the
+# chip in reset, DTR alone pulls the boot pin low. Same steps as esptool.
+BOOTLOADER = [("DTRLO RTSHI", 0.1), ("DTRHI RTSLO", 0.05), ("DTRLO", 0)]
+
+
+async def terminal_command(n, settings, text):
+    """A text message from the terminal page. Returns the answer to send back."""
+    try:
+        msg = json.loads(text)
+        command = msg["command"]
+        on = bool(msg.get("on"))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise LineError("unknown command")
+    if command not in ("dtr", "rts", "bootloader"):
+        raise LineError("unknown command")
+    if command != "dtr" and settings["flow"] == "rtscts":
+        raise LineError("RTS is used for flow control on this socket")
+    if command == "bootloader":
+        await set_lines(n, BOOTLOADER)
+        return {"command": command, "lines": {"dtr": False, "rts": False}}
+    await set_lines(n, [(command.upper() + ("HI" if on else "LO"), 0)])
+    return {"command": command, "lines": {command: on}}
+
+
 async def ws_terminal(request):
     """Bridge a browser WebSocket to the socket's TCP port on this box."""
     n = int(request.match_info["n"])
     if n not in SOCKETS:
         raise web.HTTPNotFound()
-    mode = request.app["cfg"]["ports"][str(n)]["mode"]
+    settings = request.app["cfg"]["ports"][str(n)]
+    mode = settings["mode"]
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
     if mode == "esphome":
@@ -633,7 +702,11 @@ async def ws_terminal(request):
             if msg.type == WSMsgType.BINARY:
                 data = msg.data
             elif msg.type == WSMsgType.TEXT:
-                data = msg.data.encode()
+                try:
+                    await ws.send_str(json.dumps(await terminal_command(n, settings, msg.data)))
+                except LineError as e:
+                    await ws.send_str(json.dumps({"error": str(e)}))
+                continue
             else:
                 break
             writer.write(Telnet.escape(data) if telnet else data)

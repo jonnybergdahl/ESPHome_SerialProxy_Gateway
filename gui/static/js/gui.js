@@ -31,7 +31,7 @@
 
   // ---------- Status ----------
 
-  const settingsText = (p) => `${p.baud} ${p.bits}${p.parity.toUpperCase()}${p.stop}`;
+  const settingsText = (p) => `${p.baud} ${p.bits}${p.parity.toUpperCase()}${p.stop}${p.flow === "rtscts" ? " RTS/CTS" : ""}`;
   const MODES = { raw: "Raw TCP", rfc2217: "RFC 2217", esphome: "ESPHome" };
 
   function modeDetails(s) {
@@ -117,6 +117,8 @@
     ...[6, 5].flatMap((b) => ["n", "e", "o"].flatMap((p) => [1, 2].map((st) => `${b}${p}${st}`)))]
     .map((f) => [f, f.toUpperCase()]);
 
+  const FLOWS = [["none", "None"], ["rtscts", "RTS/CTS"]];
+
   function renderPorts() {
     if (!status) return;
     const bauds = status.baud_rates.map((b) => [b, b]);
@@ -131,6 +133,7 @@
         <td>${selectField("mode", modes, p.mode, `Socket ${n} mode`, "mode", status.esphome_installed ? [] : ["esphome"])}</td>
         <td>${selectField("baud", bauds, p.baud, `Socket ${n} baud rate`, "wide")}</td>
         <td>${selectField("format", FORMATS, `${p.bits}${p.parity}${p.stop}`, `Socket ${n} data bits, parity and stop bits`, "mid")}</td>
+        <td>${selectField("flow", FLOWS, p.flow, `Socket ${n} flow control`, "flow")}</td>
         <td><div class="field"><input name="max_clients" type="number" min="1" max="8" value="${p.max_clients}" aria-label="Socket ${n} max clients"></div></td>
       </tr>`;
     }).join("");
@@ -196,6 +199,37 @@
     connectButton.querySelector(".icon + span").textContent = connected ? "Disconnect" : "Connect";
   }
 
+  // RTS and DTR: opening the port turns both on, so that is what a new connection
+  // shows. Another client on the socket may have changed them.
+  const lineButtons = [...document.querySelectorAll("[data-term-line]")];
+  const bootButton = $("[data-term-bootloader]");
+
+  function showLines(lines) {
+    for (const button of lineButtons) {
+      const on = lines[button.dataset.termLine];
+      if (on === undefined) continue;
+      button.setAttribute("aria-pressed", String(on));
+      button.querySelector(".icon").textContent = on ? "toggle_on" : "toggle_off";
+    }
+  }
+
+  function enableLines(connected) {
+    const socket = status?.sockets[$("[data-term-socket]").value - 1];
+    const flow = socket?.settings.flow === "rtscts";
+    for (const button of [...lineButtons, bootButton]) {
+      button.disabled = !connected || (flow && button.dataset.termLine !== "dtr");
+    }
+    $("[data-term-lines-note]").textContent = connected && flow ? "RTS is used for flow control on this socket." : "";
+  }
+
+  const sendCommand = (command, on) => ws?.send(JSON.stringify({ command, on }));
+
+  for (const button of lineButtons) {
+    button.addEventListener("click", () =>
+      sendCommand(button.dataset.termLine, button.getAttribute("aria-pressed") !== "true"));
+  }
+  bootButton.addEventListener("click", () => sendCommand("bootloader"));
+
   connectButton.addEventListener("click", () => {
     if (ws) {
       ws.close();
@@ -206,13 +240,25 @@
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       termState(true);
-      termAdd(`[connected to socket ${n}]\n`, "is-info");
+      enableLines(true);
+      showLines({ rts: true, dtr: true });
+      const p = status?.sockets[n - 1].settings;
+      const speed = p ? `, ${p.mode === "rfc2217" ? "starts at " : ""}${settingsText(p)}` : "";
+      termAdd(`[connected to socket ${n}${speed}]\n`, "is-info");
       input.focus();
     };
     ws.onmessage = (e) => {
       if (typeof e.data === "string") {
         try {
-          termAdd(`[${JSON.parse(e.data).error}]\n`, "is-info");
+          const msg = JSON.parse(e.data);
+          if (msg.lines) {
+            showLines(msg.lines);
+            const text = Object.entries(msg.lines).map(([line, on]) => `${line.toUpperCase()} ${on ? "on" : "off"}`);
+            const what = msg.command === "bootloader" ? "Bootloader sequence sent, " : "";
+            termAdd(`[${what}${text.join(", ")}]\n`, "is-info");
+          } else {
+            termAdd(`[${msg.error}]\n`, "is-info");
+          }
         } catch { /* ignore */ }
         return;
       }
@@ -221,6 +267,8 @@
     };
     ws.onclose = () => {
       termState(false);
+      enableLines(false);
+      showLines({ rts: false, dtr: false });
       termAdd("[disconnected]\n", "is-info");
       ws = null;
     };

@@ -66,8 +66,9 @@ pre {
   width: 104px;
 }
 
-.ports-table .field.is-mode {
-  width: 120px;
+.ports-table .field.is-mode,
+.ports-table .field.is-flow {
+  width: 132px;
 }
 
 .ports-table tr.is-esphome .field:not(.is-mode) {
@@ -83,6 +84,11 @@ pre {
 }
 
 /* ---------- Terminal ---------- */
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 
 .terminal-toolbar {
   display: flex;
@@ -103,6 +109,18 @@ pre {
 
 .terminal-toolbar .form-actions {
   margin-left: auto;
+}
+
+.terminal-lines {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
+
+.terminal-lines [aria-pressed="true"] .icon {
+  color: var(--color-accent);
 }
 
 .terminal-output,

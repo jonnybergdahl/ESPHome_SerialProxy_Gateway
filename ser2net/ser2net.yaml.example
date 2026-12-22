@@ -23,6 +23,8 @@
 #   rfc2217://<host>:300N   the client sets baud rate, framing, DTR/RTS;
 #                           put telnet(rfc2217), before tcp in the accepter
 #
+# RTS/CTS flow control: add ,rtscts after local in the connector.
+#
 # To tie a TCP port to one device instead of a socket, use its
 # /dev/serial/by-id/... path as the device.
 

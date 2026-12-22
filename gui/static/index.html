@@ -124,6 +124,12 @@
               <button class="button secondary" type="button" data-term-clear><span class="icon">clear_all</span>Clear</button>
             </div>
           </div>
+          <div class="terminal-lines">
+            <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="rts"><span class="icon">toggle_off</span>RTS</button>
+            <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="dtr"><span class="icon">toggle_off</span>DTR</button>
+            <button class="button secondary" type="button" disabled data-term-bootloader><span class="icon">memory</span>Bootloader</button>
+            <span class="muted" data-term-lines-note></span>
+          </div>
           <div class="terminal-output" data-term-output aria-live="polite"></div>
           <form class="terminal-input" data-term-form>
             <label class="field">
@@ -133,6 +139,7 @@
             <button class="button secondary" type="submit" disabled data-term-send><span class="icon">send</span>Send</button>
           </form>
         </div>
+        <p class="muted page-note">Bootloader is for ESP32 and ESP8266 boards with a USB-serial chip. An ESP32 sends its boot message at 115200 baud, so set the socket to that or it shows as garbage. An ESP8266 sends it at 74880, which the gateway doesn't have. Turn RTS on and off to start the normal firmware again. On boards with native USB, such as an ESP32-S3, it depends on the firmware, and the board may disconnect.</p>
       </section>
 
       <section class="page" data-page="ports" hidden>
@@ -147,13 +154,13 @@
               <table class="table ports-table">
                 <thead>
                   <tr>
-                    <th>Socket</th><th>Mode</th><th>Baud rate</th><th>Format</th><th>Max clients</th>
+                    <th>Socket</th><th>Mode</th><th>Baud rate</th><th>Format</th><th>Flow control</th><th>Max clients</th>
                   </tr>
                 </thead>
                 <tbody data-ports-rows></tbody>
               </table>
             </div>
-            <p class="muted">Raw TCP: the serial settings are fixed. RFC 2217: they are the start values, and the client changes them. ESPHome: Home Assistant sets them.</p>
+            <p class="muted">Raw TCP: the serial settings are fixed. RFC 2217: they are the start values, and the client changes them. ESPHome: Home Assistant sets them. RTS/CTS flow control needs a device with both lines wired; without them the device may get no data.</p>
             <p class="muted">Saving restarts ser2net and the ESPHome program when their sockets changed, which disconnects their clients.</p>
           </div>
           <div class="form-actions">
