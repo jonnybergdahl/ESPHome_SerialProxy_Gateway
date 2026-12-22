@@ -75,6 +75,12 @@ pre {
   opacity: 0.45;
 }
 
+.ports-table input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+}
+
 .ports-table input[type="number"] {
   padding-right: var(--space-1);
 }
@@ -102,11 +108,6 @@ pre {
   width: 150px;
 }
 
-.terminal-toolbar .check {
-  align-self: center;
-  margin-top: var(--space-4);
-}
-
 .terminal-toolbar .form-actions {
   margin-left: auto;
 }
@@ -123,7 +124,6 @@ pre {
   color: var(--color-accent);
 }
 
-.terminal-output,
 .log-output {
   margin: 0;
   padding: var(--space-3);
@@ -139,21 +139,29 @@ pre {
   overflow: auto;
 }
 
-.terminal-output {
-  height: 40vh;
-  min-height: 200px;
+/* xterm.js draws in here; js/gui.js gives it the theme's colours. */
+.terminal-screen {
+  box-sizing: content-box; /* the fit add-on takes width and height as the space for text */
+  height: max(300px, 100vh - 466px);
+  padding: var(--space-3);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  scroll-margin-bottom: calc(var(--footer-height) + var(--space-5));
 }
 
-.terminal-output .is-sent {
-  color: var(--color-accent);
+.terminal-screen.is-fixed {
+  height: auto;
+  overflow-x: auto;
 }
 
-.terminal-output .is-info {
-  color: var(--color-text-muted);
-  font-style: italic;
+.terminal-screen:focus-within {
+  border-color: var(--color-accent);
 }
 
 .terminal-input {
+  scroll-margin-bottom: calc(var(--footer-height) + var(--space-5));
   display: flex;
   align-items: flex-end;
   gap: var(--space-3);

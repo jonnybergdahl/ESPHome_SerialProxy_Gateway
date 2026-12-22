@@ -138,14 +138,14 @@ Until the account is created, anyone who can reach the gateway can create it, so
 | Page | What it does |
 |---|---|
 | Status | One card per HAT socket: the device (product, tty, driver, USB ID, serial number), its mode, address or port, and connected clients. Refreshes every 3 seconds |
-| Terminal | Browser terminal on a raw TCP, RFC 2217 or USBTMC socket, as one more client. Line ending CR, LF, CR+LF or none, and a hex view. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally |
-| Port settings | Per socket: mode, baud rate, format (such as 8N1), RTS/CTS flow control and max clients. Saving updates `/etc/ser2net.yaml` and the ESPHome links, and restarts ser2net, the ESPHome program or the USBTMC bridge if its part changed, which disconnects its clients |
+| Terminal | A terminal ([xterm.js](https://xtermjs.org)) on a raw TCP, RFC 2217 or USBTMC socket, as one more client. Every key goes straight to the device, so logins, Tab, arrow keys, Ctrl+C and full-screen programs work, for example on the serial console of a firewall or server. **Whole lines** sends one line at a time instead; USBTMC sockets start in it. Enter sends CR, LF or CR+LF, the screen fits the page or is 80 × 24, and there is a hex view. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally |
+| Port settings | Per socket: mode, baud rate, format (such as 8N1), RTS/CTS flow control, max clients and **Web terminal only**, which closes a raw TCP or RFC 2217 socket's port to the network, so a console can only be used from the Terminal page after signing in. Saving updates `/etc/ser2net.yaml` and the ESPHome links, and restarts ser2net, the ESPHome program or the USBTMC bridge if its part changed, which disconnects its clients |
 | System | Host name, addresses, Wi-Fi signal, uptime, load, memory, CPU temperature, state of ser2net, the ESPHome program and the USBTMC bridge, and their logs |
 | Account | The user name, and changing the password (signs out other browsers) |
 
 It runs as the `serialgw` user (group `dialout`, `adm` for the journal), binds port 80 through `CAP_NET_BIND_SERVICE`, and keeps its settings, user name, password hash (scrypt) and session secret in `/etc/serial-gateway/gui.json`. Sessions are an HMAC-signed cookie valid for 12 hours. A sudoers rule lets it restart ser2net, the ESPHome program (`serial-gateway`) and the USBTMC bridge (`serial-gateway-usbtmc`) and nothing else. Its settings win: at start it rewrites `/etc/ser2net.yaml` if that differs. It is plain HTTP, meant for a trusted LAN. With `--overlayfs` (read-only root), saved settings are lost at reboot.
 
-Files in `gui/static/`: `index.html` and `login.html`, the template's `css/theme.css`, `css/app.css`, `js/app.js`, `js/search.js` and `js/theme.js` unchanged, and the gateway's own `css/gui.css`, `js/gui.js` and `assets/app-icon.svg`.
+Files in `gui/static/`: `index.html` and `login.html`, the template's `css/theme.css`, `css/app.css`, `js/app.js`, `js/search.js` and `js/theme.js` unchanged, and the gateway's own `css/gui.css`, `js/gui.js` and `assets/app-icon.svg`. `vendor/xterm/` holds xterm.js 6.0.0 and its fit add-on 0.11.0, unmodified from npm (MIT, licenses included), so the terminal works without internet access.
 
 ## Tested so far
 
@@ -183,6 +183,17 @@ Pi Zero 2 W Rev 1.0, Raspberry Pi OS Lite 64-bit (trixie), ETH/USB HUB HAT on Po
 | USBTMC | Rigol MSO1104Z in socket 3, from a Mac over the network: 50 `*IDN?` in 0.6 s, PNG screenshots in 1.2 s, a 1.15 MB BMP in 2.4 s, all intact. Three clients at once each get their own replies. After a bad query it works again in 10 s, and restarting the bridge during a screenshot leaves nothing behind in the scope |
 | USBTMC, second instrument | Rigol DM3058E multimeter, swapped in for the scope while the bridge kept running: 21 `*IDN?` at 5–9 ms each, and DC voltage readings at about two a second |
 | Not tested | USBTMC with PyVISA, in the web terminal, with commands that carry binary data, or with the USB hub at high speed (it had fallen back to full speed); RFC 2217, data through the ESPHome API, a reboot in ESPHome mode, running for a long time |
+
+### Web terminal
+
+The GUI on a Mac with a simulated console, a shell on a pseudo-terminal (2026-12-22):
+
+| What | Result |
+|---|---|
+| Keys | Typing, Tab completion, arrow keys, Ctrl+A/D/K/U, Backspace, Escape and paste reach the console; `vi` draws correctly. The page's own shortcuts stay out of the way |
+| Whole lines, hex | Commands go out with the chosen line ending, and USBTMC sockets switch to it by themselves |
+| Web terminal only | Saved, and ser2net's config then listens on 127.0.0.1 for that socket |
+| Not tested | On the Pi with a real console, copying with Ctrl+C on Windows and Linux |
 
 ### ESPHome program on macOS
 

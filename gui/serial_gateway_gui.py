@@ -8,7 +8,8 @@ Each HAT socket is in one mode:
   usbtmc   USBTMC bridge, raw SCPI on TCP port 300N, for test instruments
 
 - Status: what is plugged into each HAT socket, its mode, port and clients.
-- Settings: mode, serial settings and max clients per socket. Saving writes
+- Settings: mode, serial settings, max clients and whether only the web terminal
+  may use the port (raw and RFC 2217), per socket. Saving writes
   /etc/ser2net.yaml (raw and RFC 2217 sockets only) and the links in
   /var/lib/serial-gateway/esphome/ that the ESPHome program opens (ESPHome
   sockets only) and the USBTMC bridge's config (USBTMC sockets only), then
@@ -64,7 +65,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 BAUD_RATES = (300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
 DEFAULT_PORT = {"mode": "raw", "baud": 9600, "bits": 8, "parity": "n", "stop": 1, "flow": "none",
-                "max_clients": 4}
+                "max_clients": 4, "web_only": False}
 
 
 # ---------------------------------------------------------------- config
@@ -139,6 +140,9 @@ def validate_port(p):
     out["max_clients"] = int(p["max_clients"])
     if not 1 <= out["max_clients"] <= 8:
         raise ValueError("max clients must be 1-8")
+    out["web_only"] = p.get("web_only", False)
+    if not isinstance(out["web_only"], bool):
+        raise ValueError("web terminal only must be true or false")
     return out
 
 
@@ -164,7 +168,8 @@ def render_ser2net(cfg):
         p = cfg["ports"][str(n)]
         if p["mode"] not in ("raw", "rfc2217"):
             continue
-        accepter = f"tcp,{PORT_BASE + n}"
+        # Web terminal only: listen on this box alone, where the GUI connects from.
+        accepter = f"tcp,127.0.0.1,{PORT_BASE + n}" if p["web_only"] else f"tcp,{PORT_BASE + n}"
         if p["mode"] == "rfc2217":
             accepter = "telnet(rfc2217)," + accepter
         settings = f"{p['baud']}{p['parity']}{p['bits']}{p['stop']},local"

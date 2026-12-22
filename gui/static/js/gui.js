@@ -50,7 +50,7 @@
     const scheme = p.mode === "rfc2217" ? "rfc2217" : "socket";
     const settings = p.mode === "rfc2217" ? `starts at ${settingsText(p)}` : settingsText(p);
     return `<dt>Mode</dt><dd>${MODES[p.mode]}</dd>
-      <dt>Port</dt><dd><code>${scheme}://${esc(location.hostname)}:${s.port}</code></dd>
+      <dt>Port</dt><dd>${p.web_only ? "Web terminal only" : `<code>${scheme}://${esc(location.hostname)}:${s.port}</code>`}</dd>
       <dt>Serial</dt><dd>${settings}</dd>
       <dt>Clients</dt><dd>${clientList(s.clients)}</dd>`;
   }
@@ -145,6 +145,7 @@
         <td>${selectField("format", FORMATS, `${p.bits}${p.parity}${p.stop}`, `Socket ${n} data bits, parity and stop bits`, "mid")}</td>
         <td>${selectField("flow", FLOWS, p.flow, `Socket ${n} flow control`, "flow")}</td>
         <td><div class="field"><input name="max_clients" type="number" min="1" max="8" value="${p.max_clients}" aria-label="Socket ${n} max clients"></div></td>
+        <td><div class="field"><input name="web_only" type="checkbox"${p.web_only ? " checked" : ""} aria-label="Socket ${n} web terminal only"></div></td>
       </tr>`;
     }).join("");
     for (const row of document.querySelectorAll("[data-ports-rows] tr")) setRowMode(row);
@@ -170,7 +171,7 @@
     const ports = {};
     for (const row of document.querySelectorAll("[data-ports-rows] tr")) {
       const p = {};
-      for (const el of row.querySelectorAll("select, input")) p[el.name] = el.value;
+      for (const el of row.querySelectorAll("select, input")) p[el.name] = el.type === "checkbox" ? el.checked : el.value;
       [p.bits, p.parity, p.stop] = p.format;
       delete p.format;
       ports[row.dataset.socket] = p;
@@ -186,27 +187,127 @@
 
   // ---------- Terminal ----------
 
+  // xterm.js (static/vendor/xterm) draws the screen and turns keys into the bytes
+  // a terminal sends. In "Every key" mode they go straight to the device; in
+  // "Whole lines" mode the field below the screen sends one line at a time.
   const EOL = { cr: "\r", lf: "\n", crlf: "\r\n", none: "" };
-  const output = $("[data-term-output]");
+  const screen = $("[data-term-screen]");
+  const form = $("[data-term-form]");
   const input = $("[data-term-input]");
+  const modeSelect = $("[data-term-mode]");
+  const eolSelect = $("[data-term-eol]");
+  const sizeSelect = $("[data-term-size]");
   const connectButton = $("[data-term-connect]");
-  const decoder = new TextDecoder("utf-8", { fatal: false });
   const encoder = new TextEncoder();
   const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(" ") + " ";
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const lineMode = () => modeSelect.value === "lines";
+  const hexMode = () => $("[data-term-hex]").checked;
+  const eolFor = { keys: "cr", lines: "crlf" };
   let ws = null;
 
-  function termAdd(text, cls) {
-    const atBottom = output.scrollTop + output.clientHeight >= output.scrollHeight - 5;
-    const span = document.createElement("span");
-    if (cls) span.className = cls;
-    span.textContent = text;
-    output.appendChild(span);
-    while (output.childNodes.length > 5000) output.removeChild(output.firstChild);
-    if (atBottom) output.scrollTop = output.scrollHeight;
+  function termTheme() {
+    const css = getComputedStyle(document.documentElement);
+    const color = (name) => css.getPropertyValue(`--color-${name}`).trim();
+    return {
+      background: color("bg"),
+      foreground: color("text"),
+      cursor: color("accent"),
+      cursorAccent: color("bg"),
+      selectionBackground: color("accent") + "55",
+    };
+  }
+
+  const term = new Terminal({
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim(),
+    fontSize: 13,
+    scrollback: 5000,
+    minimumContrastRatio: 4.5, // keeps yellow and white readable in the light theme
+    disableStdin: true,
+    theme: termTheme(),
+  });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+
+  // The screen can only be measured while its page is shown, so open it then.
+  function termResize() {
+    if (!screen.clientWidth) return;
+    if (!term.element) term.open(screen);
+    const fixed = sizeSelect.value !== "fit";
+    screen.classList.toggle("is-fixed", fixed);
+    if (fixed) term.resize(...sizeSelect.value.split("x").map(Number));
+    else fit.fit();
+  }
+
+  new ResizeObserver(termResize).observe(screen);
+  sizeSelect.addEventListener("change", termResize);
+
+  const updateTheme = () => { term.options.theme = termTheme(); };
+  new MutationObserver(updateTheme).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", updateTheme);
+
+  // Keys typed here are for the device, not for the page's own shortcuts (Ctrl+K, /, Esc).
+  screen.addEventListener("keydown", (e) => {
+    if (!e.metaKey) e.stopPropagation();
+  });
+
+  // Ctrl+C copies when text is selected, else it goes to the device. A Mac copies with ⌘C.
+  term.attachCustomKeyEventHandler((e) => {
+    if (isMac || !e.ctrlKey || e.altKey || e.key.toLowerCase() !== "c" || !term.hasSelection()) return true;
+    if (e.type === "keydown") setTimeout(() => term.clearSelection());
+    return false;
+  });
+
+  const termSend = (bytes) => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(bytes);
+  };
+
+  term.onData((data) => {
+    if (!lineMode()) termSend(encoder.encode(data.replace(/\r/g, EOL[eolSelect.value])));
+  });
+  term.onBinary((data) => {
+    if (!lineMode()) termSend(Uint8Array.from(data, (c) => c.charCodeAt(0)));
+  });
+
+  // The gateway's own messages, on a line of their own.
+  function termInfo(text) {
+    const newline = term.buffer.active.cursorX ? "\r\n" : "";
+    term.write(`${newline}\x1b[0;2;3m[${text}]\x1b[0m\r\n`);
+  }
+
+  // Leave whatever a full-screen program turned on, but keep the text.
+  function termRestore() {
+    const alternate = term.buffer.active.type === "alternate" ? "\x1b[?1049l" : "";
+    term.write(`${alternate}\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[?25h`);
+  }
+
+  function setTermMode() {
+    const lines = lineMode();
+    form.hidden = !lines;
+    eolSelect.querySelector("[value=none]").disabled = !lines;
+    eolSelect.value = eolFor[modeSelect.value];
+    // Simple devices often end a line with LF alone; full-screen programs need it as sent.
+    term.options.convertEol = lines;
+    term.options.disableStdin = lines || !ws;
+  }
+
+  modeSelect.addEventListener("change", () => {
+    setTermMode();
+    termFocus();
+  });
+  eolSelect.addEventListener("change", () => { eolFor[modeSelect.value] = eolSelect.value; });
+
+  function termFocus() {
+    if (!ws) return;
+    if (lineMode()) input.focus();
+    else term.focus();
+    (lineMode() ? form : screen).scrollIntoView({ block: "nearest" });
   }
 
   function termState(connected) {
     input.disabled = $("[data-term-send]").disabled = !connected;
+    term.options.disableStdin = !connected || lineMode();
+    term.options.cursorBlink = connected;
     $("[data-term-socket]").disabled = connected;
     connectButton.querySelector(".icon").textContent = connected ? "link_off" : "link";
     connectButton.querySelector(".icon + span").textContent = connected ? "Disconnect" : "Connect";
@@ -257,10 +358,14 @@
       enableLines(true);
       const p = status?.sockets[n - 1].settings;
       const usbtmc = p?.mode === "usbtmc";
+      if (usbtmc && !lineMode()) {
+        modeSelect.value = "lines"; // instruments take whole commands and don't echo
+        setTermMode();
+      }
       if (!usbtmc) showLines({ rts: true, dtr: true });
       const speed = usbtmc ? ", USBTMC" : p ? `, ${p.mode === "rfc2217" ? "starts at " : ""}${settingsText(p)}` : "";
-      termAdd(`[connected to socket ${n}${speed}]\n`, "is-info");
-      input.focus();
+      termInfo(`connected to socket ${n}${speed}`);
+      termFocus();
     };
     ws.onmessage = (e) => {
       if (typeof e.data === "string") {
@@ -270,38 +375,47 @@
             showLines(msg.lines);
             const text = Object.entries(msg.lines).map(([line, on]) => `${line.toUpperCase()} ${on ? "on" : "off"}`);
             const what = msg.command === "bootloader" ? "Bootloader sequence sent, " : "";
-            termAdd(`[${what}${text.join(", ")}]\n`, "is-info");
+            termInfo(`${what}${text.join(", ")}`);
           } else {
-            termAdd(`[${msg.error}]\n`, "is-info");
+            termInfo(msg.error);
           }
         } catch { /* ignore */ }
         return;
       }
       const bytes = new Uint8Array(e.data);
-      termAdd($("[data-term-hex]").checked ? hex(bytes) : decoder.decode(bytes, { stream: true }));
+      term.write(hexMode() ? hex(bytes) : bytes);
     };
     ws.onclose = () => {
+      ws = null;
       termState(false);
       enableLines(false);
       showLines({ rts: false, dtr: false });
-      termAdd("[disconnected]\n", "is-info");
-      ws = null;
+      termRestore();
+      term.write("", () => termInfo("disconnected"));
     };
   });
 
-  $("[data-term-form]").addEventListener("submit", (e) => {
+  form.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!ws) return;
-    const text = input.value + EOL[$("[data-term-eol]").value];
+    const text = input.value + EOL[eolSelect.value];
     const bytes = encoder.encode(text);
-    ws.send(bytes);
-    termAdd($("[data-term-hex]").checked ? hex(bytes) : text.replace(/\r(?!\n)/g, "\n"), "is-sent");
+    termSend(bytes);
+    term.write(`\x1b[36m${hexMode() ? hex(bytes) : text.replace(/\r\n?|\n/g, "\r\n")}\x1b[0m`);
     input.value = "";
   });
 
   $("[data-term-clear]").addEventListener("click", () => {
-    output.textContent = "";
+    term.clear();
+    termFocus();
   });
+
+  // Ctrl+W deletes a word in a shell but closes the tab in a browser; ask first.
+  window.addEventListener("beforeunload", (e) => {
+    if (ws && !lineMode()) e.preventDefault();
+  });
+
+  setTermMode();
 
   // ---------- System ----------
 

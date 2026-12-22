@@ -14,11 +14,14 @@
 
   <link rel="stylesheet" href="/static/css/theme.css">
   <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
   <link rel="stylesheet" href="/static/css/gui.css">
   <!-- The server only serves this page with a valid session, so it is always signed in. -->
   <script src="/static/js/theme.js"></script>
   <script src="/static/js/app.js" defer></script>
   <script src="/static/js/search.js" defer></script>
+  <script src="/static/vendor/xterm/xterm.js" defer></script>
+  <script src="/static/vendor/xterm/addon-fit.js" defer></script>
   <script src="/static/js/gui.js" defer></script>
 </head>
 <body>
@@ -105,19 +108,33 @@
               <span class="select"><select data-term-socket></select></span>
             </label>
             <label class="field">
-              <span>Line ending</span>
+              <span>Input</span>
               <span class="select">
-                <select data-term-eol>
-                  <option value="cr">CR</option>
-                  <option value="lf">LF</option>
-                  <option value="crlf" selected>CR+LF</option>
-                  <option value="none">None</option>
+                <select data-term-mode>
+                  <option value="keys">Every key</option>
+                  <option value="lines">Whole lines</option>
                 </select>
               </span>
             </label>
-            <label class="check">
-              <input type="checkbox" data-term-hex>
-              <span>Hex</span>
+            <label class="field">
+              <span>Enter sends</span>
+              <span class="select">
+                <select data-term-eol>
+                  <option value="cr" selected>CR</option>
+                  <option value="lf">LF</option>
+                  <option value="crlf">CR+LF</option>
+                  <option value="none">Nothing</option>
+                </select>
+              </span>
+            </label>
+            <label class="field">
+              <span>Size</span>
+              <span class="select">
+                <select data-term-size>
+                  <option value="fit">Fit the page</option>
+                  <option value="80x24">80 × 24</option>
+                </select>
+              </span>
             </label>
             <div class="form-actions">
               <button class="button" type="button" data-term-connect><span class="icon">link</span><span>Connect</span></button>
@@ -128,10 +145,14 @@
             <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="rts"><span class="icon">toggle_off</span>RTS</button>
             <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="dtr"><span class="icon">toggle_off</span>DTR</button>
             <button class="button secondary" type="button" disabled data-term-bootloader><span class="icon">memory</span>Bootloader</button>
+            <label class="check">
+              <input type="checkbox" data-term-hex>
+              <span>Hex</span>
+            </label>
             <span class="muted" data-term-lines-note></span>
           </div>
-          <div class="terminal-output" data-term-output aria-live="polite"></div>
-          <form class="terminal-input" data-term-form>
+          <div class="terminal-screen" data-term-screen></div>
+          <form class="terminal-input" data-term-form hidden>
             <label class="field">
               <span>Send</span>
               <input type="text" autocomplete="off" spellcheck="false" disabled data-term-input>
@@ -139,6 +160,8 @@
             <button class="button secondary" type="submit" disabled data-term-send><span class="icon">send</span>Send</button>
           </form>
         </div>
+        <p class="muted page-note">Every key goes straight to the device, as in a terminal program: Tab, arrow keys and Ctrl+C work, and you only see what you type if the device echoes it. Whole lines is for devices that take one command at a time, such as test instruments. To copy, select text and press Ctrl+C (⌘C on a Mac); paste with Ctrl+Shift+V (⌘V). The browser keeps a few keys for itself, such as Ctrl+W and Ctrl+T.</p>
+        <p class="muted page-note">Garbage on the screen usually means the wrong baud rate. A serial line doesn't tell the device how big the screen is, so if a full-screen program looks wrong, pick 80 × 24.</p>
         <p class="muted page-note">Bootloader is for ESP32 and ESP8266 boards with a USB-serial chip. An ESP32 sends its boot message at 115200 baud, so set the socket to that or it shows as garbage. An ESP8266 sends it at 74880, which the gateway doesn't have. Turn RTS on and off to start the normal firmware again. On boards with native USB, such as an ESP32-S3, it depends on the firmware, and the board may disconnect.</p>
       </section>
 
@@ -154,13 +177,14 @@
               <table class="table ports-table">
                 <thead>
                   <tr>
-                    <th>Socket</th><th>Mode</th><th>Baud rate</th><th>Format</th><th>Flow control</th><th>Max clients</th>
+                    <th>Socket</th><th>Mode</th><th>Baud rate</th><th>Format</th><th>Flow control</th><th>Max clients</th><th>Web terminal only</th>
                   </tr>
                 </thead>
                 <tbody data-ports-rows></tbody>
               </table>
             </div>
             <p class="muted">Raw TCP: the serial settings are fixed. RFC 2217: they are the start values, and the client changes them. ESPHome: Home Assistant sets them. USBTMC (test instruments) has none. RTS/CTS flow control needs a device with both lines wired; without them the device may get no data.</p>
+            <p class="muted">Web terminal only closes the TCP port to the network, so the device can only be used from the Terminal page, after signing in. Use it for consoles, such as a firewall or a server. It works in Raw TCP and RFC 2217 mode.</p>
             <p class="muted">Saving restarts ser2net, the ESPHome program and the USBTMC bridge when their sockets changed, which disconnects their clients.</p>
           </div>
           <div class="form-actions">
