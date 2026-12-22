@@ -193,7 +193,8 @@ The GUI on a Mac with a simulated console, a shell on a pseudo-terminal (2026-12
 | Keys | Typing, Tab completion, arrow keys, Ctrl+A/D/K/U, Backspace, Escape and paste reach the console; `vi` draws correctly. The page's own shortcuts stay out of the way |
 | Whole lines, hex | Commands go out with the chosen line ending, and USBTMC sockets switch to it by themselves |
 | Web terminal only | Saved, and ser2net's config then listens on 127.0.0.1 for that socket |
-| Not tested | On the Pi with a real console, copying with Ctrl+C on Windows and Linux |
+| On the Pi | The serial console of a Home Assistant box on a Zero W, raw TCP at 115200: readable, and commands work |
+| Not tested | **Web terminal only** on the Pi, copying with Ctrl+C on Windows and Linux |
 
 ### ESPHome program on macOS
 
