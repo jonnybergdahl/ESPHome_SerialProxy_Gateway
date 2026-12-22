@@ -32,7 +32,7 @@
   // ---------- Status ----------
 
   const settingsText = (p) => `${p.baud} ${p.bits}${p.parity.toUpperCase()}${p.stop}${p.flow === "rtscts" ? " RTS/CTS" : ""}`;
-  const MODES = { raw: "Raw TCP", rfc2217: "RFC 2217", esphome: "ESPHome" };
+  const MODES = { raw: "Raw TCP", rfc2217: "RFC 2217", esphome: "ESPHome", usbtmc: "USBTMC" };
 
   function modeDetails(s) {
     const p = s.settings;
@@ -40,6 +40,12 @@
       return `<dt>Mode</dt><dd>ESPHome serial proxy</dd>
         <dt>API port</dt><dd><code>${s.port}</code></dd>
         <dt>API clients</dt><dd>${clientList(s.clients)}</dd>`;
+    }
+    if (p.mode === "usbtmc") {
+      return `<dt>Mode</dt><dd>USBTMC, raw SCPI</dd>
+        <dt>Port</dt><dd><code>socket://${esc(location.hostname)}:${s.port}</code></dd>
+        <dt>PyVISA</dt><dd><code>TCPIP::${esc(location.hostname)}::${s.port}::SOCKET</code></dd>
+        <dt>Clients</dt><dd>${clientList(s.clients)}</dd>`;
     }
     const scheme = p.mode === "rfc2217" ? "rfc2217" : "socket";
     const settings = p.mode === "rfc2217" ? `starts at ${settingsText(p)}` : settingsText(p);
@@ -62,6 +68,10 @@
       ? `<dt>Device</dt><dd><code>/dev/${esc(d.tty)}</code>${d.driver ? " · " + esc(d.driver) : ""}</dd>
          ${d.idVendor ? `<dt>USB ID</dt><dd><code>${esc(d.idVendor)}:${esc(d.idProduct)}</code>${d.serial ? " · " + esc(d.serial) : ""}</dd>` : ""}`
       : "";
+    const usbtmc = s.settings.mode === "usbtmc";
+    const wrongMode = d && d.usbtmc !== usbtmc
+      ? `<dt>Note</dt><dd>${usbtmc ? "This is a serial device. Pick another mode for it" : "This is a USBTMC instrument. Pick USBTMC mode for it"} in <a href="#ports">Port settings</a>.</dd>`
+      : "";
     return `<div class="card">
       <header class="card-header">
         <span class="icon${d ? "" : " is-off"}">${d ? "usb" : "usb_off"}</span>
@@ -72,6 +82,7 @@
       <dl class="details">
         ${device}
         ${modeDetails(s)}
+        ${wrongMode}
       </dl>
     </div>`;
   }
@@ -125,10 +136,9 @@
     $("[data-ports-rows]").innerHTML = status.sockets.map((s) => {
       const p = s.settings;
       const n = s.socket;
-      const esphome = p.mode === "esphome";
       const modes = Object.entries(MODES).map(([value, text]) =>
         [value, value === "esphome" && !status.esphome_installed ? `${text} (not installed)` : text]);
-      return `<tr data-socket="${n}"${esphome ? ' class="is-esphome"' : ""}>
+      return `<tr data-socket="${n}">
         <td>${n}</td>
         <td>${selectField("mode", modes, p.mode, `Socket ${n} mode`, "mode", status.esphome_installed ? [] : ["esphome"])}</td>
         <td>${selectField("baud", bauds, p.baud, `Socket ${n} baud rate`, "wide")}</td>
@@ -141,11 +151,14 @@
     portsRendered = true;
   }
 
-  // ESPHome sockets take their serial settings from Home Assistant.
+  // ESPHome sockets take their serial settings from Home Assistant, and USBTMC
+  // has none; it does have a maximum number of clients.
   function setRowMode(row) {
-    const esphome = row.querySelector("[name=mode]").value === "esphome";
-    row.classList.toggle("is-esphome", esphome);
-    for (const el of row.querySelectorAll("select:not([name=mode]), input")) el.disabled = esphome;
+    const mode = row.querySelector("[name=mode]").value;
+    for (const el of row.querySelectorAll("select:not([name=mode]), input")) {
+      el.disabled = mode === "esphome" || (mode === "usbtmc" && el.name !== "max_clients");
+      el.closest(".field").classList.toggle("is-unused", el.disabled);
+    }
   }
 
   $("[data-ports-rows]").addEventListener("change", (e) => {
@@ -165,7 +178,7 @@
     const out = $("[data-ports-status]");
     setStatus(out, "Saving…");
     const j = await (await postJson("/api/settings", { ports })).json();
-    const restarted = (j.restarted || []).join(" and ");
+    const restarted = new Intl.ListFormat("en").format(j.restarted || []);
     setStatus(out, j.ok ? (restarted ? `Saved, ${restarted} restarted.` : "Saved, nothing to restart.") : j.error, !j.ok);
     portsRendered = false;
     await loadStatus();
@@ -215,9 +228,10 @@
 
   function enableLines(connected) {
     const socket = status?.sockets[$("[data-term-socket]").value - 1];
-    const flow = socket?.settings.flow === "rtscts";
+    const usbtmc = socket?.settings.mode === "usbtmc";
+    const flow = !usbtmc && socket?.settings.flow === "rtscts";
     for (const button of [...lineButtons, bootButton]) {
-      button.disabled = !connected || (flow && button.dataset.termLine !== "dtr");
+      button.disabled = !connected || usbtmc || (flow && button.dataset.termLine !== "dtr");
     }
     $("[data-term-lines-note]").textContent = connected && flow ? "RTS is used for flow control on this socket." : "";
   }
@@ -241,9 +255,10 @@
     ws.onopen = () => {
       termState(true);
       enableLines(true);
-      showLines({ rts: true, dtr: true });
       const p = status?.sockets[n - 1].settings;
-      const speed = p ? `, ${p.mode === "rfc2217" ? "starts at " : ""}${settingsText(p)}` : "";
+      const usbtmc = p?.mode === "usbtmc";
+      if (!usbtmc) showLines({ rts: true, dtr: true });
+      const speed = usbtmc ? ", USBTMC" : p ? `, ${p.mode === "rfc2217" ? "starts at " : ""}${settingsText(p)}` : "";
       termAdd(`[connected to socket ${n}${speed}]\n`, "is-info");
       input.focus();
     };
@@ -319,6 +334,8 @@
       const icon = { active: "check_circle", inactive: "pause_circle" }[state] || "error";
       return row("State", `<span class="icon state-icon${icon === "error" ? " is-bad" : ""}">${icon}</span>${esc(state)}`);
     };
+    $("[data-usbtmc-info]").innerHTML = stateRow(i.usbtmc_state) +
+      (i.usbtmc_state === "active" ? "" : row("", "Runs while a socket is in USBTMC mode."));
     $("[data-esphome-info]").innerHTML = i.esphome_installed
       ? stateRow(i.esphome_state) + row("Version", esc(i.esphome_version || "–")) +
         (i.esphome_state === "active" ? "" : row("", "Runs while a socket is in ESPHome mode."))

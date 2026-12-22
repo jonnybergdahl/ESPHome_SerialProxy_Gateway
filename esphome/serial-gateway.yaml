@@ -17,7 +17,7 @@ substitutions:
 
 esphome:
   name: ${name}
-  friendly_name: Serial Gateway
+  friendly_name: Serial Gateway ${name}  # as in avahi/serial-gateway.service
 
 # Patched uart + serial_proxy so client baud/parity changes are applied on
 # host and clients see which USB device is behind each port. Run tools/prepare-components.sh first; see README.

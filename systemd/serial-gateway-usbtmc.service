@@ -1,0 +1,20 @@
+# Serves the HAT sockets in USBTMC mode as raw SCPI on TCP port 300N. It runs
+# only while there is such a socket: the web GUI writes the file below and
+# restarts this unit when it changes, and removes it when no socket is left.
+# With no file the condition stops it from starting, which is not an error.
+
+[Unit]
+Description=Serial gateway USBTMC bridge
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/serial-gateway/usbtmc.json
+
+[Service]
+User=serialgw
+Group=dialout
+ExecStart=/usr/bin/python3 /opt/serial-gateway/usbtmc_bridge.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

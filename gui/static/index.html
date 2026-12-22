@@ -90,13 +90,13 @@
           <p>The four USB sockets on the hub, their TCP ports and who is connected. Refreshes every 3 seconds.</p>
         </header>
         <div class="grid" data-sockets></div>
-        <p class="muted page-note">Raw TCP carries bytes at the fixed settings from Port settings. RFC 2217 lets the client set baud rate, framing and DTR/RTS. ESPHome sockets are used from Home Assistant.</p>
+        <p class="muted page-note">Raw TCP carries bytes at the fixed settings from Port settings. RFC 2217 lets the client set baud rate, framing and DTR/RTS. ESPHome sockets are used from Home Assistant. USBTMC is for test instruments such as oscilloscopes: clients send SCPI commands and get the replies.</p>
       </section>
 
       <section class="page" data-page="terminal" hidden>
         <header class="page-header">
           <h1>Terminal</h1>
-          <p>Talk to a device on a raw TCP or RFC 2217 socket, as one more client next to the others. Sockets in ESPHome mode belong to Home Assistant.</p>
+          <p>Talk to a device on a raw TCP, RFC 2217 or USBTMC socket, as one more client next to the others. Sockets in ESPHome mode belong to Home Assistant.</p>
         </header>
         <div class="card">
           <div class="terminal-toolbar">
@@ -145,7 +145,7 @@
       <section class="page" data-page="ports" hidden>
         <header class="page-header">
           <h1>Port settings</h1>
-          <p>Each socket is in one mode, on one port. Raw TCP and RFC 2217 use TCP port 300N (socket 1 on 3001); ESPHome sockets are serial proxies in Home Assistant, through the ESPHome API on port 6053.</p>
+          <p>Each socket is in one mode, on one port. Raw TCP, RFC 2217 and USBTMC use TCP port 300N (socket 1 on 3001); ESPHome sockets are serial proxies in Home Assistant, through the ESPHome API on port 6053.</p>
         </header>
         <form data-ports-form>
           <div class="card">
@@ -160,8 +160,8 @@
                 <tbody data-ports-rows></tbody>
               </table>
             </div>
-            <p class="muted">Raw TCP: the serial settings are fixed. RFC 2217: they are the start values, and the client changes them. ESPHome: Home Assistant sets them. RTS/CTS flow control needs a device with both lines wired; without them the device may get no data.</p>
-            <p class="muted">Saving restarts ser2net and the ESPHome program when their sockets changed, which disconnects their clients.</p>
+            <p class="muted">Raw TCP: the serial settings are fixed. RFC 2217: they are the start values, and the client changes them. ESPHome: Home Assistant sets them. USBTMC (test instruments) has none. RTS/CTS flow control needs a device with both lines wired; without them the device may get no data.</p>
+            <p class="muted">Saving restarts ser2net, the ESPHome program and the USBTMC bridge when their sockets changed, which disconnects their clients.</p>
           </div>
           <div class="form-actions">
             <button class="button" type="submit"><span class="icon">save</span>Save</button>
@@ -173,7 +173,7 @@
       <section class="page" data-page="system" hidden>
         <header class="page-header">
           <h1>System</h1>
-          <p>The gateway itself, ser2net and the ESPHome program.</p>
+          <p>The gateway itself, ser2net, the ESPHome program and the USBTMC bridge.</p>
         </header>
         <div class="grid">
           <div class="card">
@@ -188,12 +188,17 @@
             <header class="card-header"><span class="icon">home_iot_device</span><h2>ESPHome</h2></header>
             <dl class="details" data-esphome-info></dl>
           </div>
+          <div class="card">
+            <header class="card-header"><span class="icon">monitoring</span><h2>USBTMC bridge</h2></header>
+            <dl class="details" data-usbtmc-info></dl>
+          </div>
         </div>
         <div class="card log-card">
           <header class="card-header"><span class="icon">receipt_long</span><h2>Log</h2>
             <div class="field log-select"><span class="select"><select data-log-unit aria-label="Log">
               <option value="ser2net">ser2net</option>
               <option value="esphome">ESPHome</option>
+              <option value="usbtmc">USBTMC bridge</option>
             </select></span></div>
             <button class="icon-button card-header-action" type="button" data-log-refresh aria-label="Refresh log" title="Refresh log">
               <span class="icon">refresh</span>

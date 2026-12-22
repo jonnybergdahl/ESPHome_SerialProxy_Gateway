@@ -71,7 +71,7 @@ pre {
   width: 132px;
 }
 
-.ports-table tr.is-esphome .field:not(.is-mode) {
+.ports-table .field.is-unused {
   opacity: 0.45;
 }
 

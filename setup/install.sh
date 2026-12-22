@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sets up a Pi Zero (W or 2 W) on stock Raspberry Pi OS Lite as a serial gateway.
-# Tested on a Zero W with Pi OS Lite 32-bit (trixie).
+# Tested on a Zero W with Pi OS Lite 32-bit and a Zero 2 W with 64-bit (trixie).
 #
 # Usage: sudo ./install.sh [--esphome] [--no-gui] [--ethernet] [--overlayfs] [--hostname NAME]
 #   (default)     ser2net plus the web GUI on port 80; every socket raw TCP
@@ -81,6 +81,7 @@ install -m 0755 "$REPO_DIR/udev/serial-raw.py" /opt/serial-gateway/serial-raw
 install -m 0644 "$REPO_DIR/udev/90-serial-gateway.rules" /etc/udev/rules.d/
 udevadm control --reload
 udevadm trigger --action=add --subsystem-match=tty
+udevadm trigger --action=add --subsystem-match=usbmisc
 
 echo "== ser2net"
 apt-get -o DPkg::Lock::Timeout=600 install -y ser2net
@@ -97,6 +98,14 @@ systemctl restart ser2net || true
 # user) opens the links and keeps its preferences next to them.
 install -d -o serialgw -g serialgw /var/lib/serial-gateway /var/lib/serial-gateway/esphome
 
+echo "== USBTMC bridge"
+# Starts only when a socket is in USBTMC mode (see the unit's condition).
+install -m 0755 "$REPO_DIR/usbtmc/usbtmc_bridge.py" /opt/serial-gateway/
+install -m 0644 "$REPO_DIR/systemd/serial-gateway-usbtmc.service" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable serial-gateway-usbtmc
+systemctl restart serial-gateway-usbtmc
+
 if [[ $ESPHOME -eq 1 ]]; then
   echo "== ESPHome program"
   # shellcheck source=/dev/null
@@ -106,7 +115,7 @@ if [[ $ESPHOME -eq 1 ]]; then
   # install replaces the file, so a running program is not in the way.
   install -m 0755 "$PROGRAM" /opt/serial-gateway/program
   echo "$VERSION" > /opt/serial-gateway/esphome-version
-  sed -e "s/@MAC@/$(tr -d : <<< "$MAC")/" -e "s/@NETWORK@/$NETWORK/" -e "s/@VERSION@/$VERSION/" \
+  sed -e "s/@NAME@/$HOSTNAME_NEW/" -e "s/@MAC@/$(tr -d : <<< "$MAC")/" -e "s/@NETWORK@/$NETWORK/" -e "s/@VERSION@/$VERSION/" \
     "$REPO_DIR/avahi/serial-gateway.service" > /opt/serial-gateway/esphome-mdns.service
   chmod 0644 /opt/serial-gateway/esphome-version /opt/serial-gateway/esphome-mdns.service
   install -m 0644 "$REPO_DIR/systemd/serial-gateway.service" /etc/systemd/system/
@@ -131,9 +140,9 @@ if [[ $GUI -eq 1 ]]; then
   install -d -m 0700 -o serialgw -g serialgw /etc/serial-gateway
   chown root:serialgw /etc/ser2net.yaml
   chmod 0664 /etc/ser2net.yaml
-  # ...and may restart ser2net and the ESPHome program, nothing else.
+  # ...and may restart ser2net, the ESPHome program and the USBTMC bridge, nothing else.
   cat > /etc/sudoers.d/serial-gateway <<'SUDOERS'
-serialgw ALL=(root) NOPASSWD: /usr/bin/systemctl restart ser2net, /usr/bin/systemctl restart serial-gateway
+serialgw ALL=(root) NOPASSWD: /usr/bin/systemctl restart ser2net, /usr/bin/systemctl restart serial-gateway, /usr/bin/systemctl restart serial-gateway-usbtmc
 SUDOERS
   chmod 0440 /etc/sudoers.d/serial-gateway
   visudo -cf /etc/sudoers.d/serial-gateway

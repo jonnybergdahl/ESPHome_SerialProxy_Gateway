@@ -5,14 +5,16 @@ Each HAT socket is in one mode:
   raw      ser2net, raw TCP on port 300N, fixed serial settings
   rfc2217  ser2net, RFC 2217 on port 300N, the settings are the start values
   esphome  ESPHome serial proxy, through the ESPHome API on port 6053
+  usbtmc   USBTMC bridge, raw SCPI on TCP port 300N, for test instruments
 
 - Status: what is plugged into each HAT socket, its mode, port and clients.
 - Settings: mode, serial settings and max clients per socket. Saving writes
   /etc/ser2net.yaml (raw and RFC 2217 sockets only) and the links in
   /var/lib/serial-gateway/esphome/ that the ESPHome program opens (ESPHome
-  sockets only), then restarts whichever of the two changed.
-- Terminal: a browser terminal on a raw or RFC 2217 socket (one more client
-  on its port, see max-connections). Its RTS, DTR and Bootloader buttons go
+  sockets only) and the USBTMC bridge's config (USBTMC sockets only), then
+  restarts whichever of them changed.
+- Terminal: a browser terminal on any socket but an ESPHome one (one more
+  client on its port, see max-connections). Its RTS, DTR and Bootloader buttons go
   through ser2net's admin interface, which only listens on this box.
 - System: host name, addresses, Wi-Fi signal, uptime, service logs.
 
@@ -41,10 +43,10 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 SOCKETS = (1, 2, 3, 4)
-PORT_BASE = 3000  # socket N: TCP port 300N in raw and RFC 2217 mode
+PORT_BASE = 3000  # socket N: TCP port 300N, except in ESPHome mode
 ESPHOME_API_PORT = 6053
 SER2NET_ADMIN_PORT = 3000  # 127.0.0.1 only
-MODES = ("raw", "rfc2217", "esphome")
+MODES = ("raw", "rfc2217", "esphome", "usbtmc")
 SESSION_HOURS = 12
 
 CONFIG_DIR = Path(os.environ.get("SG_CONFIG_DIR", "/etc/serial-gateway"))
@@ -55,6 +57,9 @@ DEV_DIR = Path(os.environ.get("SG_DEV_DIR", "/dev/serial-gateway"))
 ESPHOME_DIR = Path(os.environ.get("SG_ESPHOME_DIR", "/var/lib/serial-gateway/esphome"))
 ESPHOME_PROGRAM = Path(os.environ.get("SG_ESPHOME_PROGRAM", "/opt/serial-gateway/program"))
 ESPHOME_UNIT = "serial-gateway"
+# Read by usbtmc/usbtmc_bridge.py; only there while a socket is in USBTMC mode.
+USBTMC_CONFIG = Path(os.environ.get("SG_USBTMC_CONFIG", "/var/lib/serial-gateway/usbtmc.json"))
+USBTMC_UNIT = "serial-gateway-usbtmc"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 BAUD_RATES = (300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
@@ -144,10 +149,10 @@ def render_ser2net(cfg):
         "# Written by the serial gateway web GUI. Changes made here by hand are",
         "# overwritten the next time settings are saved in the GUI.",
         "#   HAT socket N: TCP port 300N, raw or RFC 2217 as set in the GUI.",
-        "#   Sockets in ESPHome mode are left out: the ESPHome program has them.",
+        "#   Sockets in ESPHome and USBTMC mode are left out: other programs have them.",
         "",
         "# ser2net won't start on a file without any entry, which is what is left",
-        "# when every socket is in ESPHome mode. This one does nothing.",
+        "# when no socket is in raw or RFC 2217 mode. This one does nothing.",
         "define: &gateway serial-gateway",
         "",
         "# The GUI's terminal sets DTR and RTS through this.",
@@ -157,7 +162,7 @@ def render_ser2net(cfg):
     ]
     for n in SOCKETS:
         p = cfg["ports"][str(n)]
-        if p["mode"] == "esphome":
+        if p["mode"] not in ("raw", "rfc2217"):
             continue
         accepter = f"tcp,{PORT_BASE + n}"
         if p["mode"] == "rfc2217":
@@ -202,6 +207,25 @@ def sync_esphome_links(cfg):
     return changed
 
 
+def write_usbtmc(cfg):
+    """Write the USBTMC bridge's config, or remove it when no socket needs it.
+
+    Returns True when it changed.
+    """
+    ports = {n: cfg["ports"][str(n)] for n in SOCKETS}
+    sockets = {str(n): {"max_clients": p["max_clients"]} for n, p in ports.items() if p["mode"] == "usbtmc"}
+    if not sockets:
+        if not USBTMC_CONFIG.exists():
+            return False
+        USBTMC_CONFIG.unlink()
+        return True
+    text = json.dumps({"sockets": sockets}, indent=2)
+    if read_attr(USBTMC_CONFIG) == text:
+        return False
+    USBTMC_CONFIG.write_text(text + "\n")
+    return True
+
+
 # ---------------------------------------------------------------- status
 
 def read_attr(path):
@@ -213,16 +237,19 @@ def read_attr(path):
 
 def device_info(n):
     link = DEV_DIR / f"port{n}"
-    if not link.exists():
-        return None
+    usbtmc = not link.exists()
+    if usbtmc:
+        link = DEV_DIR / f"usbtmc{n}"
+        if not link.exists():
+            return None
     tty = link.resolve().name
-    info = {"tty": tty}
-    dev = Path(f"/sys/class/tty/{tty}/device")
+    info = {"tty": tty, "usbtmc": usbtmc}
+    dev = Path(f"/sys/class/{'usbmisc' if usbtmc else 'tty'}/{tty}/device")
     if dev.exists():
         drv = dev / "driver"
         if drv.exists():
             info["driver"] = drv.resolve().name
-        # ttyACM: device is the USB interface; ttyUSB: one level deeper
+        # ttyACM and usbtmc: device is the USB interface; ttyUSB: one level deeper
         # (usb-serial port). Walk up to the USB device itself.
         usb = dev.resolve()
         while usb != usb.parent and not (usb / "idVendor").exists():
@@ -316,6 +343,8 @@ async def system_info():
     info["ser2net_version"] = out.splitlines()[0].split()[-1] if out and "version" in out else None
     rc, out = await run("systemctl", "is-active", "ser2net")
     info["ser2net_state"] = out
+    rc, out = await run("systemctl", "is-active", USBTMC_UNIT)
+    info["usbtmc_state"] = out
     info["esphome_installed"] = esphome_installed()
     if info["esphome_installed"]:
         rc, out = await run("systemctl", "is-active", ESPHOME_UNIT)
@@ -500,7 +529,7 @@ async def api_system(request):
     return web.json_response(await system_info())
 
 
-LOG_UNITS = {"ser2net": "ser2net", "esphome": ESPHOME_UNIT}
+LOG_UNITS = {"ser2net": "ser2net", "esphome": ESPHOME_UNIT, "usbtmc": USBTMC_UNIT}
 
 
 async def api_log(request):
@@ -529,8 +558,20 @@ async def api_settings(request):
         except OSError as e:
             return web.json_response({"ok": False, "error": f"Could not write {SER2NET_YAML}: {e}"}, status=500)
         save_config(cfg)
-        # ser2net first: a socket moving to ESPHome must be let go before ESPHome opens it.
         restarted = []
+        # The USBTMC bridge before ser2net: it waits for a port that ser2net
+        # still has, but ser2net doesn't wait for one that the bridge has.
+        try:
+            usbtmc_changed = write_usbtmc(cfg)
+        except OSError as e:
+            return web.json_response({"ok": False, "error": f"Could not write {USBTMC_CONFIG}: {e}"}, status=500)
+        if usbtmc_changed:
+            rc, out = await restart(USBTMC_UNIT)
+            if rc != 0:
+                return web.json_response(
+                    {"ok": False, "error": f"Saved, but restarting the USBTMC bridge failed: {out}"}, status=500)
+            restarted.append("the USBTMC bridge")
+        # ser2net before ESPHome: a socket moving to ESPHome must be let go before ESPHome opens it.
         if ser2net_changed:
             rc, out = await restart("ser2net")
             if rc != 0:
@@ -651,6 +692,8 @@ async def terminal_command(n, settings, text):
         raise LineError("unknown command")
     if command not in ("dtr", "rts", "bootloader"):
         raise LineError("unknown command")
+    if settings["mode"] == "usbtmc":
+        raise LineError("USBTMC instruments have no RTS and DTR")
     if command != "dtr" and settings["flow"] == "rtscts":
         raise LineError("RTS is used for flow control on this socket")
     if command == "bootloader":
@@ -736,7 +779,12 @@ def write_ser2net(cfg):
 
 async def sync_on_start(app):
     # The GUI's settings are the source: after an update (or an edited
-    # ser2net.yaml, or a wiped /var/lib) bring both services in line with them.
+    # ser2net.yaml, or a wiped /var/lib) bring the services in line with them.
+    try:
+        if write_usbtmc(app["cfg"]):
+            await restart(USBTMC_UNIT)
+    except OSError as e:
+        print(f"Could not write {USBTMC_CONFIG}: {e}", file=sys.stderr)
     try:
         if write_ser2net(app["cfg"]):
             await restart("ser2net")

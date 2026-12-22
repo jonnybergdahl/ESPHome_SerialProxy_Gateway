@@ -9,7 +9,7 @@
 #
 # On a Pi Zero W the first run takes about 20 min to install ESPHome into
 # ~/esphome-venv (piwheels has every package ready-built) and 11 min to
-# compile; later builds are quicker.
+# compile, on a Zero 2 W about 8 min in all; later builds are quicker.
 set -euo pipefail
 
 ESPHOME_VERSION=2026.11.0  # patches/host-uart-load-settings.patch is made against it
