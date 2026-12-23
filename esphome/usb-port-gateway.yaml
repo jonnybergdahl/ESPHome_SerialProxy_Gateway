@@ -20,7 +20,7 @@ esphome:
   friendly_name: USB Port Gateway ${name}  # as in avahi/usb-port-gateway.service
 
 # Patched uart + serial_proxy so client baud/parity changes are applied on
-# host and clients see which USB device is behind each port. Run tools/prepare-components.sh first; see README.
+# host and clients see which USB device is behind each port. Run tools/prepare-components.sh first; see docs/development.md.
 external_components:
   - source:
       type: local

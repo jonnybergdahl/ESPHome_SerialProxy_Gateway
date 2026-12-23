@@ -11,7 +11,7 @@
 //
 // Build:
 //   arduino-cli compile -b esp32:esp32:esp32 tools/serial-echo-uart
-// The README tells how to flash it through the gateway.
+// docs/flashing-esp32.md tells how to flash it through the gateway.
 
 #include <Arduino.h>
 
