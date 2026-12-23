@@ -231,6 +231,20 @@ The GUI on a Mac with a simulated console, a shell on a pseudo-terminal (2026-12
 | On the Pi | The serial console of a Home Assistant box on a Zero W, raw TCP at 115200: readable, and commands work |
 | Not tested | Reachable from the web terminal only, on the Pi, copying with Ctrl+C on Windows and Linux |
 
+### MCP server
+
+Claude Code connected to the PoE box, with the TinyS3 echo device in socket 3 on raw TCP at 921600 (2026-12-23):
+
+| What | Result |
+|---|---|
+| Read-only | Only the four read-only tools are offered; listing the ports and reading the ser2net log work |
+| Send | Text and hex bytes come back from the device, and **until** stops at the text |
+| Settings | Changed to 57600 and back; the device reports each speed |
+| RTS and DTR | The device reports RTS off and on. With DTR off it reports nothing, probably because its USB serial port doesn't send without DTR |
+| Empty port | Refused with "Nothing is plugged into port 2." |
+| Protocol, on a Mac with stand-in devices | MCP 2026-07-28 and the older handshake, wrong and replaced keys, requests from web pages, a port with four clients, and a port that is only reachable from the web terminal |
+| Not tested | The bootloader tool on a board, USBTMC and RFC 2217 ports through MCP |
+
 ### ESPHome program on macOS
 
 An earlier one-port config on macOS with ESPHome 2026.11.0 (2026-11-21), with a UM TinyS3 running [tools/serial-echo](tools/serial-echo/serial-echo.ino) as the serial device, and serialx as the client over `esphome://`:
