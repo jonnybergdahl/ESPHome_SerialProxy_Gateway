@@ -1,5 +1,5 @@
---- a/api/api_connection.cpp	2026-12-22 12:10:31.154247660 +0100
-+++ b/api/api_connection.cpp	2026-12-22 12:10:31.173750654 +0100
+--- a/api/api_connection.cpp	2026-12-23 11:42:07.762632402 +0100
++++ b/api/api_connection.cpp	2026-12-23 11:42:07.781120604 +0100
 @@ -1741,7 +1741,7 @@
  }
  
@@ -9,8 +9,8 @@
    // Only USB ports change identity after this snapshot
    this->flags_.serial_proxy_identity_subscription = true;
  #endif
---- a/api/api_connection.h	2026-12-22 12:10:31.146553912 +0100
-+++ b/api/api_connection.h	2026-12-22 12:10:31.166543990 +0100
+--- a/api/api_connection.h	2026-12-23 11:42:07.755656279 +0100
++++ b/api/api_connection.h	2026-12-23 11:42:07.774388231 +0100
 @@ -693,7 +693,7 @@
  #ifdef HAS_PROTO_MESSAGE_DUMP
      uint8_t log_only_mode : 1;
@@ -20,8 +20,8 @@
      uint8_t serial_proxy_identity_subscription : 1;
  #endif
    } flags_{};  // 2 bytes; 3 with HAS_PROTO_MESSAGE_DUMP + USE_API_OUTGOING_CONNECTION + USE_SERIAL_PROXY_USB_IDENTITY
---- a/api/api_server.cpp	2026-12-22 12:10:31.160743075 +0100
-+++ b/api/api_server.cpp	2026-12-22 12:10:31.179467819 +0100
+--- a/api/api_server.cpp	2026-12-23 11:42:07.768778358 +0100
++++ b/api/api_server.cpp	2026-12-23 11:42:07.786589477 +0100
 @@ -510,7 +510,7 @@
  }
  #endif
@@ -31,8 +31,8 @@
  void APIServer::send_serial_proxy_identity(const SerialProxyIdentity &msg) {
    for (auto &c : this->active_clients()) {
      if (c->flags_.serial_proxy_identity_subscription)
---- a/api/api_server.h	2026-12-22 12:10:31.153322952 +0100
-+++ b/api/api_server.h	2026-12-22 12:10:31.172910613 +0100
+--- a/api/api_server.h	2026-12-23 11:42:07.761730736 +0100
++++ b/api/api_server.h	2026-12-23 11:42:07.780291813 +0100
 @@ -203,7 +203,7 @@
  #ifdef USE_ZWAVE_PROXY
    void on_zwave_proxy_request(const ZWaveProxyRequest &msg);
@@ -42,8 +42,8 @@
    /// Tell every subscribed client that a serial proxy port's identity changed
    void send_serial_proxy_identity(const SerialProxyIdentity &msg);
  #endif
---- a/serial_proxy/serial_proxy.cpp	2026-12-22 12:10:31.218321641 +0100
-+++ b/serial_proxy/serial_proxy.cpp	2026-12-22 12:10:31.223239556 +0100
+--- a/serial_proxy/serial_proxy.cpp	2026-12-23 11:42:07.822857965 +0100
++++ b/serial_proxy/serial_proxy.cpp	2026-12-23 11:42:07.826370631 +0100
 @@ -26,6 +26,10 @@
  
  ESPHOME_LOG_TAG(TAG, "serial_proxy");
@@ -75,7 +75,23 @@
  #ifdef USE_SERIAL_PROXY_TAP
    // A tap sets itself up before this runs (its setup priority is higher), so it may
    // already be waiting on the port -- a boot-time handshake with the device, say. Leaving
-@@ -250,6 +267,14 @@
+@@ -243,13 +260,27 @@
+       uart::UART_CONFIG_PARITY_EVEN,
+       uart::UART_CONFIG_PARITY_ODD,
+   };
+-  if (uart_comp->get_baud_rate() == baudrate && uart_comp->get_stop_bits() == stop_bits &&
+-      uart_comp->get_data_bits() == data_size && uart_comp->get_parity() == PARITY_MAP[parity] &&
+-      uart_comp->get_flow_control() == uart_flow_control) {
++  bool unchanged = uart_comp->get_baud_rate() == baudrate && uart_comp->get_stop_bits() == stop_bits &&
++                   uart_comp->get_data_bits() == data_size && uart_comp->get_parity() == PARITY_MAP[parity] &&
++                   uart_comp->get_flow_control() == uart_flow_control;
++#ifdef USE_HOST
++  // The stored settings may never have reached the port, for example because it couldn't be opened
++  if (!uart_comp->settings_applied())
++    unchanged = false;
++#endif
++  if (unchanged) {
+     ESP_LOGV(TAG, "Settings unchanged, skipping reconfigure [%" PRIu32 "]", this->instance_index_);
      return SerialProxyResult::SERIAL_PROXY_RESULT_OK;
    }
  
@@ -90,7 +106,7 @@
    // Apply validated parameters
    uart_comp->set_baud_rate(baudrate);
    uart_comp->set_stop_bits(stop_bits);
-@@ -258,10 +283,21 @@
+@@ -258,10 +289,21 @@
    uart_comp->set_parity(PARITY_MAP[parity]);
    uart_comp->set_flow_control(uart_flow_control);
  
@@ -114,7 +130,7 @@
    return SerialProxyResult::SERIAL_PROXY_RESULT_OK;
  }
  
-@@ -454,11 +490,37 @@
+@@ -454,11 +496,37 @@
      return;
    }
  #endif
@@ -153,8 +169,8 @@
  void SerialProxy::on_usb_connection_changed_(bool connected) {
    ESP_LOGD(TAG, "USB device %s serial proxy [%" PRIu32 "]",
             connected ? LOG_STR_LITERAL("attached to") : LOG_STR_LITERAL("removed from"), this->instance_index_);
---- a/serial_proxy/serial_proxy.h	2026-12-22 12:10:31.218879183 +0100
-+++ b/serial_proxy/serial_proxy.h	2026-12-22 12:10:31.223699348 +0100
+--- a/serial_proxy/serial_proxy.h	2026-12-23 11:42:07.823276631 +0100
++++ b/serial_proxy/serial_proxy.h	2026-12-23 11:42:07.826799839 +0100
 @@ -32,6 +32,7 @@
  #ifdef USE_SERIAL_PROXY_HOST_UART
  namespace esphome::uart {
@@ -181,8 +197,8 @@
    /// The USB device behind this port was attached or removed; report the port's new
    /// identity to every subscribed API client
    void on_usb_connection_changed_(bool connected);
---- a/uart/__init__.py	2026-12-22 12:10:31.186617900 +0100
-+++ b/uart/__init__.py	2026-12-22 12:10:31.203896020 +0100
+--- a/uart/__init__.py	2026-12-23 11:42:07.793347225 +0100
++++ b/uart/__init__.py	2026-12-23 11:42:07.808911095 +0100
 @@ -258,7 +258,9 @@
  
  
@@ -194,8 +210,8 @@
          raise cv.Invalid("Port must be a valid device path")
      return value
  
---- a/uart/uart_component.h	2026-12-22 12:10:31.191904649 +0100
-+++ b/uart/uart_component.h	2026-12-22 12:10:31.208291561 +0100
+--- a/uart/uart_component.h	2026-12-23 11:42:07.797968223 +0100
++++ b/uart/uart_component.h	2026-12-23 11:42:07.813357343 +0100
 @@ -202,7 +202,7 @@
    // @return Flow control option.
    UARTFlowControl get_flow_control() const { return this->flow_control_; }
@@ -224,8 +240,8 @@
  
  #ifdef USE_UART_DEBUGGER
    template<typename F> void add_debug_callback(F &&callback) { this->debug_callback_.add(std::forward<F>(callback)); }
---- a/uart/uart_component_host.cpp	2026-12-22 12:10:31.191445816 +0100
-+++ b/uart/uart_component_host.cpp	2026-12-22 12:10:31.208002311 +0100
+--- a/uart/uart_component_host.cpp	2026-12-23 11:42:07.797524140 +0100
++++ b/uart/uart_component_host.cpp	2026-12-23 11:42:07.812841760 +0100
 @@ -11,11 +11,18 @@
  
  #include <cerrno>
@@ -398,8 +414,8 @@
  }
  
  }  // namespace esphome::uart
---- a/uart/uart_component_host.h	2026-12-22 12:10:31.197196147 +0100
-+++ b/uart/uart_component_host.h	2026-12-22 12:10:31.213574142 +0100
+--- a/uart/uart_component_host.h	2026-12-23 11:42:07.803006763 +0100
++++ b/uart/uart_component_host.h	2026-12-23 11:42:07.818884841 +0100
 @@ -2,6 +2,7 @@
  
  #ifdef USE_HOST

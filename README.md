@@ -100,7 +100,9 @@ The hub's fourth port is the Ethernet adapter, so there are three sockets, and t
 | 2 | Middle |
 | 3 | Next to the Ethernet jack |
 
-**Plugging or unplugging a cable at the HAT can make its whole USB hub drop out**, which cuts Ethernet and every socket for up to 10 seconds. It recovers by itself. Plugging in at the device's end of the cable didn't cause it, so the likely cause is the contact between the HAT and the Pi moving, not power. Connect the cables to the HAT once and leave them there, and keep Wi-Fi on (no `--ethernet`) as a second way in.
+**Plugging or unplugging a cable at the HAT can make its whole USB hub drop out**, which cuts Ethernet and every socket for up to 10 seconds. It recovers by itself. Plugging in at the device's end of the cable didn't cause it, so the likely cause is the contact between the HAT and the Pi moving, not power. Connect the cables to the HAT once and leave them there.
+
+Wi-Fi can be turned off with `--ethernet` and a reboot. Ethernet is then the only way in. If it doesn't come up, put the SD card in another computer and remove the line `dtoverlay=disable-wifi` from `config.txt`; the box then uses Wi-Fi again, if it was set up before.
 
 ## Repository layout
 

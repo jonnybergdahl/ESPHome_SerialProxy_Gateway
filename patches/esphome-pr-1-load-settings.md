@@ -7,7 +7,7 @@ On the host platform, a serial proxy client that changes the baud rate, parity, 
 - Failures to read or apply the port settings are now logged. One visible effect: a port that is not a terminal, such as `/dev/null`, logs an error at startup but still works as before.
 - `load_settings()` is optional to override on host, so virtual, mock and external host UARTs still compile unchanged.
 
-If the port refuses the settings, for example because Linux does not have the baud rate, the client now gets `ERROR` and the UART keeps its old settings. The new `settings_applied()`, on host only, tells the serial proxy whether the last `load_settings()` worked.
+If the port refuses the settings, for example because Linux does not have the baud rate, the client now gets `ERROR` and the UART keeps its old settings. The new `settings_applied()`, on host only, tells the serial proxy whether the last `load_settings()` worked. A request for the settings the UART already has is only skipped if they reached the port, so a port that could not be opened answers `ERROR` too.
 
 ## Types of changes
 
@@ -45,7 +45,7 @@ If the port refuses the settings, for example because Linux does not have the ba
 
 Host platform only:
 
-- The new integration test sets the port up on a pty and reconfigures it through the API. It fails on `dev` without this change (the pty stays at 9600) and passes with it. Run on macOS. Its check of an unsupported baud rate only runs on Linux, because macOS accepts any number.
+- The new integration test sets the port up on a pty and reconfigures it through the API. It fails on `dev` without this change (the pty stays at 9600) and passes with it. Run on macOS. Its check of an unsupported baud rate only runs on Linux, because macOS accepts any number. A second port that does not exist checks that its YAML settings get `ERROR`.
 - The same change on top of 2026.11.0 was tested on a Raspberry Pi Zero W (Raspberry Pi OS trixie, 32-bit) with an ESP32-S3 USB serial device that reports the line settings it gets. The device saw the changes to 9600 and 115200 baud. On macOS it also saw changes to parity, data bits and stop bits.
 - On the same Pi, with a pty as the port, a request for 250000 baud now gets `ERROR` both times it is sent, and the port keeps its speed. Before, both got `OK`.
 
