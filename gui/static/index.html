@@ -137,33 +137,24 @@
       <section class="page" data-page="system" hidden>
         <header class="page-header">
           <h1>System</h1>
-          <p>The gateway itself, ser2net, the ESPHome program and the USBTMC bridge.</p>
         </header>
-        <div class="grid">
+        <div class="system-grid">
           <div class="card">
             <header class="card-header"><span class="icon">developer_board</span><h2>Gateway</h2></header>
             <dl class="details" data-sys-info></dl>
           </div>
-          <div class="card">
-            <header class="card-header"><span class="icon">usb</span><h2>Ports</h2></header>
-            <dl class="details" data-ports-info></dl>
-            <p class="muted">Connected another hub? Detect the ports to number them again. Settings stay with their place on the hub, and new ports start in raw TCP mode.</p>
-            <div class="form-actions">
-              <button class="button secondary" type="button" data-detect><span class="icon">refresh</span>Detect ports</button>
-              <span class="form-status" role="status" data-detect-status></span>
+          <div class="system-stack">
+            <div class="card">
+              <header class="card-header"><span class="icon">lan</span><h2>Services</h2></header>
+              <dl class="details" data-services-info></dl>
             </div>
-          </div>
-          <div class="card">
-            <header class="card-header"><span class="icon">lan</span><h2>ser2net</h2></header>
-            <dl class="details" data-ser2net-info></dl>
-          </div>
-          <div class="card">
-            <header class="card-header"><span class="icon">home_iot_device</span><h2>ESPHome</h2></header>
-            <dl class="details" data-esphome-info></dl>
-          </div>
-          <div class="card">
-            <header class="card-header"><span class="icon">monitoring</span><h2>USBTMC bridge</h2></header>
-            <dl class="details" data-usbtmc-info></dl>
+            <div class="card">
+              <header class="card-header"><span class="icon">usb</span><h2>Ports</h2>
+                <button class="button secondary card-header-action" type="button" data-detect><span class="icon">refresh</span>Refresh ports</button>
+              </header>
+              <dl class="details" data-ports-info></dl>
+              <p class="form-status" role="status" data-detect-status></p>
+            </div>
           </div>
         </div>
         <div class="card mcp-card">

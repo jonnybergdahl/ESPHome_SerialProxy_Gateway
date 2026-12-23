@@ -99,7 +99,7 @@
     $("[data-sockets]").innerHTML = status.sockets.map(socketCard).join("");
     for (const el of document.querySelectorAll("[data-new-ports]")) {
       el.hidden = !status.new_ports;
-      el.innerHTML = `The connected hub has ${status.new_ports} ports, and some of them have no number yet. Go to <a href="#system">System</a> and select Detect ports to use them.`;
+      el.innerHTML = `The connected hub has ${status.new_ports} ports, and some of them have no number yet. Go to <a href="#system">System</a> and select Refresh ports to use them.`;
     }
     if (!current || !socketOf(current)) selectSocket(status.sockets[0].socket);
     else showTabs();
@@ -658,20 +658,20 @@
       (i.mem_mb ? row("Memory", `${i.mem_mb.available} MB free of ${i.mem_mb.total} MB`) : "") +
       (i.cpu_temp_c != null ? row("CPU", `${i.cpu_temp_c} °C`) : "");
     $("[data-ports-info]").innerHTML = i.sockets.length
-      ? row("Ports", i.sockets.length) + row("USB paths", i.sockets.map(esc).join(", "))
+      ? row("Ports", `${i.sockets.length} <span class="muted">· USB paths ${i.sockets.map(esc).join(", ")}</span>`)
       : row("Ports", "No hub found yet, so four are shown");
-    const stateRow = (state) => {
+    const service = (name, state, version, note) => {
       const icon = { active: "check_circle", inactive: "pause_circle" }[state] || "error";
-      return row("State", `<span class="icon state-icon${icon === "error" ? " is-bad" : ""}">${icon}</span>${esc(state)}`);
+      return row(name, `<span class="icon state-icon${icon === "error" ? " is-bad" : ""}">${icon}</span>${esc(state)}` +
+        (version ? ` <span class="muted">· version ${esc(version)}</span>` : "") +
+        (state !== "active" && note ? `<small class="service-note">${note}</small>` : ""));
     };
-    $("[data-ser2net-info]").innerHTML = stateRow(i.ser2net_state) + row("Version", esc(i.ser2net_version || "–")) +
-      (i.ser2net_state === "inactive" ? row("", "Runs once per port in raw TCP or RFC 2217 mode.") : "");
-    $("[data-usbtmc-info]").innerHTML = stateRow(i.usbtmc_state) +
-      (i.usbtmc_state === "active" ? "" : row("", "Runs while a port is in USBTMC mode."));
-    $("[data-esphome-info]").innerHTML = i.esphome_installed
-      ? stateRow(i.esphome_state) + row("Version", esc(i.esphome_version || "–")) +
-        (i.esphome_state === "active" ? "" : row("", "Runs while a port is in ESPHome mode."))
-      : row("State", "Not installed") + row("", "Install with <code>setup/install.sh --esphome</code>.");
+    $("[data-services-info]").innerHTML =
+      service("ser2net", i.ser2net_state, i.ser2net_version, "Runs once per port in raw TCP or RFC 2217 mode.") +
+      (i.esphome_installed
+        ? service("ESPHome", i.esphome_state, i.esphome_version, "Runs while a port is in ESPHome mode.")
+        : row("ESPHome", 'Not installed<small class="service-note">Install with <code>setup/install.sh --esphome</code>.</small>')) +
+      service("USBTMC bridge", i.usbtmc_state, "", "Runs while a port is in USBTMC mode.");
     loadLog();
     showMcp(await (await api("/api/mcp")).json());
   }

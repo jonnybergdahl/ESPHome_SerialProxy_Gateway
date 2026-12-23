@@ -321,6 +321,50 @@ pre {
 
 /* ---------- System ---------- */
 
+.system-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-4);
+}
+
+.system-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.system-grid .card {
+  margin-bottom: 0;
+}
+
+.system-stack > :last-child {
+  flex: 1;
+}
+
+.service-note {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.system-stack .form-status {
+  margin: var(--space-2) 0 0;
+}
+
+.system-stack .form-status:empty {
+  display: none;
+}
+
+/* A button in a card's header keeps the header as low as the others. */
+.card-header .button {
+  height: 30px;
+  margin-block: -4px;
+}
+
+.card-header .button .icon {
+  font-size: 18px;
+  color: inherit;
+}
+
 .log-card {
   margin-top: var(--space-4);
 }

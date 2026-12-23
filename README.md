@@ -115,7 +115,7 @@ sudo setup/install.sh --esphome --hostname usb-gateway    # leave out --esphome 
 |---|---|
 | Status | What is plugged into each port, its mode, address and connected clients |
 | Ports | Settings and a terminal for each port |
-| System | Host name, addresses, load, temperature, service logs, **Detect ports** and the MCP server |
+| System | Host name, addresses, load, temperature, service logs, **Refresh ports** and the MCP server |
 | Account | Changes the password (account menu, top right) |
 
 **Setting up a port:** open **Ports**, pick the port's tab, and choose mode, baud rate, format (such as 8N1) and flow control. **Connect** saves the settings and opens a terminal (in ESPHome mode, which has no terminal, the button is **Save**). Hold the mouse over a setting for help.
@@ -125,7 +125,7 @@ Saving disconnects only that port's clients. The exceptions are ports in ESPHome
 - **Terminal:** every key goes straight to the device, so logins, Tab, arrow keys, Ctrl+C and full-screen programs work. **Whole lines** sends one line at a time instead.
 - **Reachable from:** pick **Web terminal** to close the port to the network, so a console can only be used after signing in to the GUI (or with the MCP server's key, when that is on).
 - **RTS, DTR and Bootloader:** switch the two control lines, or put an ESP32 or ESP8266 board in download mode. See [Flashing an ESP32](docs/flashing-esp32.md).
-- **Another hub:** after connecting one, select **Detect ports** on the System page. Settings stay with their USB port.
+- **Another hub:** after connecting one, select **Refresh ports** on the System page. Settings stay with their USB port.
 
 The GUI, raw TCP, RFC 2217 and USBTMC have no encryption, so use the gateway only on a network you trust. The GUI's icons come from Google Fonts, so your browser needs internet access to show them.
 
