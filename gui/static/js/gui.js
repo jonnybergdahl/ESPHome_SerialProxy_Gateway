@@ -52,7 +52,7 @@
     const scheme = p.mode === "rfc2217" ? "rfc2217" : "socket";
     const settings = p.mode === "rfc2217" ? `starts at ${settingsText(p)}` : settingsText(p);
     return `<dt>Mode</dt><dd>${MODES[p.mode]}</dd>
-      <dt>Address</dt><dd>${p.web_only ? "Web terminal only" : `<code>${scheme}://${esc(location.hostname)}:${s.port}</code>`}</dd>
+      <dt>Address</dt><dd>${p.web_only ? "Web terminal" : `<code>${scheme}://${esc(location.hostname)}:${s.port}</code>`}</dd>
       <dt>Serial</dt><dd>${settings}</dd>
       <dt>Clients</dt><dd>${clientList(s.clients)}</dd>`;
   }
@@ -160,7 +160,7 @@
     ...[6, 5].flatMap((b) => ["n", "e", "o"].flatMap((p) => [1, 2].map((st) => `${b}${p}${st}`)))]
     .map((f) => [f, f.toUpperCase()]);
   const FLOWS = [["none", "None"], ["rtscts", "RTS/CTS"]];
-  const CLIENTS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, `Network, ${n} client${n > 1 ? "s" : ""}`]);
+  const REACH = [["network", "Network"], ["web", "Web terminal"]];
 
   // Always the same fields; the ones a mode doesn't use are disabled.
   function selectField(name, label, values, value, { disabled = false, without = [] } = {}) {
@@ -182,9 +182,7 @@
       selectField("baud", "Baud rate", status.baud_rates.map((b) => [b, b]), p.baud, { disabled }) +
       selectField("format", "Format", FORMATS, `${p.bits}${p.parity}${p.stop}`, { disabled }) +
       selectField("flow", "Flow control", FLOWS, p.flow, { disabled }) +
-      selectField("reach", "Reachable from", [...CLIENTS, ["web", "Web terminal only"]],
-        p.web_only && !disabled ? "web" : p.max_clients,
-        { disabled: p.mode === "esphome", without: disabled ? ["web"] : [] });
+      selectField("reach", "Reachable from", REACH, p.web_only && !disabled ? "web" : "network", { disabled });
     showAddress();
     showConnectButton();
     setStatus(connStatus, drafts[current] ? unsavedText(s, p) : "");
@@ -206,7 +204,7 @@
     const s = socketOf(current);
     const p = s.settings;
     $("[data-conn-summary]").textContent = [MODES[p.mode], isSerial(p) && settingsText(p)].filter(Boolean).join(" · ");
-    $("[data-conn-address]").textContent = p.web_only && isSerial(p) ? "Web terminal only"
+    $("[data-conn-address]").textContent = p.web_only && isSerial(p) ? "Web terminal"
       : p.mode === "esphome" ? `ESPHome API, port ${s.port}`
         : `${p.mode === "rfc2217" ? "rfc2217" : "socket"}://${location.hostname}:${s.port}`;
   }
@@ -247,10 +245,7 @@
       p.stop = Number(f.format[2]);
     }
     if (f.flow) p.flow = f.flow;
-    if (f.reach) {
-      if (f.reach !== "web") p.max_clients = Number(f.reach);
-      if (p.mode !== "usbtmc") p.web_only = f.reach === "web";
-    }
+    if (f.reach) p.web_only = f.reach === "web";
     const changed = Object.keys(p).some((k) => p[k] !== s.settings[k]);
     if (changed) drafts[current] = p;
     else delete drafts[current];
@@ -298,8 +293,8 @@
     baud: () => `${unused()}In RFC 2217 mode this is the start value. Garbage in the terminal usually means the wrong baud rate.`,
     format: () => `${unused()}Data bits, parity and stop bits. Most devices use 8N1. In RFC 2217 mode this is the start value.`,
     flow: () => `${unused()}RTS/CTS needs a device with both lines wired. In RFC 2217 mode this is the start value.`,
-    reach: () => `${shown().mode === "esphome" ? "Not used in ESPHome mode, where Home Assistant connects through the ESPHome API.\n" : ""}Network: up to this many clients at a time. One more disconnects the oldest.
-      Web terminal only: closes the TCP port to the network, so the device can only be used from this page, after signing in. For consoles, such as a firewall or a server. Raw TCP and RFC 2217 only.`,
+    reach: () => `${isSerial(shown()) ? "" : `Always the network in ${MODES[shown().mode]} mode.\n`}Network: clients connect to the address above, up to 4 at a time. One more disconnects the oldest.
+      Web terminal: closes the port to the network, so the device can only be used from this page, after signing in. For consoles, such as a firewall or a server.`,
     rts: () => `${lineHelp(true)}Turns the RTS line on or off. On most ESP32 boards, turning it on and off again restarts the board.`,
     dtr: () => `${lineHelp(false)}Turns the DTR line on or off.`,
     bootloader: () => `${lineHelp(true)}Puts an ESP32 or ESP8266 board with a USB-serial chip in download mode. Turn RTS on and off to start its normal firmware again.

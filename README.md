@@ -33,7 +33,7 @@ flowchart LR
 - **One owner per socket:** each raw TCP or RFC 2217 socket has a ser2net of its own, with a config that the GUI writes to `/var/lib/serial-gateway/ser2net/N.yaml`, so changing one socket doesn't disconnect the others. The ESPHome program opens `/var/lib/serial-gateway/esphome/portN`, a link the GUI only creates for sockets in ESPHome mode. Changing modes needs no rebuild.
 - **The ESPHome program runs only when needed:** while at least one socket is in ESPHome mode. Avahi announces it to Home Assistant only while it runs.
 - **All 16 proxies are always in the API:** a client sees "Socket 1" to "Socket 16". Sockets that don't exist, aren't in ESPHome mode, or were empty when the program started are reported as ports without a device, and Home Assistant leaves them out of its list.
-- **Sharing:** up to 4 clients (configurable) can share a raw TCP, RFC 2217 or USBTMC socket. An ESPHome serial proxy takes one client at a time.
+- **Sharing:** up to 4 clients can share a raw TCP, RFC 2217 or USBTMC socket. An ESPHome serial proxy takes one client at a time.
 
 ## USBTMC instruments
 
@@ -145,7 +145,7 @@ Until the account is created, anyone who can reach the gateway can create it, so
 | Page | What it does |
 |---|---|
 | Status | One card per socket: the device (product, tty, driver, USB ID, serial number), its mode, address or port, and connected clients. Refreshes every 3 seconds |
-| Ports | A tab per socket, which the GUI calls a port: Port 1 is socket 1. At the top the settings, which can be collapsed: mode, baud rate, format (such as 8N1), RTS/CTS flow control, and whether it is reachable from the network (1–8 clients) or from the **Web terminal only**, so a console can only be used from this page after signing in. **Connect** opens the terminal, and saves changed settings first (in ESPHome mode, which has no terminal, the button is **Save**). Saving disconnects that port's clients only, except that ports in ESPHome mode share one program, and those in USBTMC mode one bridge. Below them a terminal ([xterm.js](https://xtermjs.org)) on a raw TCP, RFC 2217 or USBTMC port, as one more client. It stays connected while you look at another port. Every key goes straight to the device, so logins, Tab, arrow keys, Ctrl+C and full-screen programs work, for example on the serial console of a firewall or server. **Whole lines** sends one line at a time instead; USBTMC ports always use it. Enter sends CR, LF or CR+LF, the screen fits the page or is 80 × 24, and there is a hex view; these are saved per port. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally. Hold the mouse over a setting for help |
+| Ports | A tab per socket, which the GUI calls a port: Port 1 is socket 1. At the top the settings, which can be collapsed: mode, baud rate, format (such as 8N1), RTS/CTS flow control, and whether it is reachable from the **Network** or only from the **Web terminal**, so a console can only be used from this page after signing in. **Connect** opens the terminal, and saves changed settings first (in ESPHome mode, which has no terminal, the button is **Save**). Saving disconnects that port's clients only, except that ports in ESPHome mode share one program, and those in USBTMC mode one bridge. Below them a terminal ([xterm.js](https://xtermjs.org)) on a raw TCP, RFC 2217 or USBTMC port, as one more client. It stays connected while you look at another port. Every key goes straight to the device, so logins, Tab, arrow keys, Ctrl+C and full-screen programs work, for example on the serial console of a firewall or server. **Whole lines** sends one line at a time instead; USBTMC ports always use it. Enter sends CR, LF or CR+LF, the screen fits the page or is 80 × 24, and there is a hex view; these are saved per port. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally. Hold the mouse over a setting for help |
 | System | Host name, addresses, Wi-Fi signal, uptime, load, memory, CPU temperature, state of ser2net, the ESPHome program and the USBTMC bridge, their logs, and **Detect ports** |
 | Account | The user name, and changing the password (signs out other browsers) |
 
@@ -200,9 +200,9 @@ The GUI on a Mac with a simulated console, a shell on a pseudo-terminal (2026-12
 |---|---|
 | Keys | Typing, Tab completion, arrow keys, Ctrl+A/D/K/U, Backspace, Escape and paste reach the console; `vi` draws correctly. The page's own shortcuts stay out of the way |
 | Whole lines, hex | Commands go out with the chosen line ending, and USBTMC sockets switch to it by themselves |
-| Web terminal only | Saved, and ser2net's config then listens on 127.0.0.1 for that socket |
+| Reachable from the web terminal only | Saved, and ser2net's config then listens on 127.0.0.1 for that socket |
 | On the Pi | The serial console of a Home Assistant box on a Zero W, raw TCP at 115200: readable, and commands work |
-| Not tested | **Web terminal only** on the Pi, copying with Ctrl+C on Windows and Linux |
+| Not tested | Reachable from the web terminal only, on the Pi, copying with Ctrl+C on Windows and Linux |
 
 ### ESPHome program on macOS
 

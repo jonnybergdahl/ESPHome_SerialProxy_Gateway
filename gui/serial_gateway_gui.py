@@ -77,7 +77,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 BAUD_RATES = (300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
 DEFAULT_PORT = {"mode": "raw", "baud": 9600, "bits": 8, "parity": "n", "stop": 1, "flow": "none",
-                "max_clients": 4, "web_only": False}
+                "web_only": False}
+MAX_CLIENTS = 4  # per socket; one more disconnects the oldest
 # How the Terminal shows a socket: nothing here reaches the device's port.
 DEFAULT_TERMINAL = {"input": "keys", "eol": "cr", "size": "fit", "hex": False}
 
@@ -191,9 +192,6 @@ def validate_port(p):
     out["flow"] = str(p.get("flow", "none"))
     if out["flow"] not in ("none", "rtscts"):
         raise ValueError("flow control must be none or rtscts")
-    out["max_clients"] = int(p["max_clients"])
-    if not 1 <= out["max_clients"] <= 8:
-        raise ValueError("max clients must be 1-8")
     out["web_only"] = p.get("web_only", False)
     if not isinstance(out["web_only"], bool):
         raise ValueError("web terminal only must be true or false")
@@ -229,7 +227,7 @@ def render_ser2net(cfg, n):
         "",
         f"connection: &socket{n}",
         f"  accepter: {accepter}",
-        f"  options: {{kickolduser: true, max-connections: {p['max_clients']}}}",
+        f"  options: {{kickolduser: true, max-connections: {MAX_CLIENTS}}}",
         f"  connector: serialdev,{DEV_DIR}/tty-{usb_port(cfg, n)},{settings}",
         "",
     ])
@@ -266,7 +264,7 @@ def write_usbtmc(cfg):
     Returns True when it changed.
     """
     config = {str(n): {"device": f"{DEV_DIR}/usbtmc-{usb_port(cfg, n)}",
-                       "max_clients": cfg["ports"][str(n)]["max_clients"]}
+                       "max_clients": MAX_CLIENTS}
               for n in sockets(cfg) if cfg["ports"][str(n)]["mode"] == "usbtmc"}
     if not config:
         if not USBTMC_CONFIG.exists():
