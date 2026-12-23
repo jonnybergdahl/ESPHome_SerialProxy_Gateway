@@ -1,6 +1,6 @@
 [Unit]
 Description=Serial gateway web GUI
-After=network-online.target ser2net.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

@@ -1,8 +1,9 @@
-# Restarts the ESPHome program when a USB device appears in a HAT socket that is
+# Restarts the ESPHome program when a USB device appears in a socket that is
 # in ESPHome mode. The program opens its ports only when it starts, and after a
 # replug it keeps the old, dead device: clients can connect but get no data.
 # The restart also drops the clients of the other sockets for a few seconds.
-# Started by udev/90-serial-gateway.rules; the instance is the socket, e.g. port1.
+# Started by udev/90-serial-gateway.rules; the instance is the USB
+# port, e.g. 1-1.3. The web GUI links the sockets in ESPHome mode to their devices.
 # It waits first, because some devices appear twice: an ESP32-S3 with native USB
 # shows up as its boot ROM's serial port and a second later as itself. Restarting
 # at once would restart twice, and could open the port before the udev rule has
@@ -10,10 +11,11 @@
 # try-restart does nothing when the program isn't running, such as during boot.
 
 [Unit]
-Description=Reopen socket %i in the ESPHome program
-ConditionPathIsSymbolicLink=/var/lib/serial-gateway/esphome/%i
+Description=Reopen USB port %i in the ESPHome program
 
 [Service]
 Type=oneshot
+# Skips the rest when no socket in ESPHome mode has this USB port.
+ExecCondition=/bin/sh -c 'for l in /var/lib/serial-gateway/esphome/port*; do [ "$$(readlink "$$l")" = "/dev/serial-gateway/tty-%i" ] && exit 0; done; exit 1'
 ExecStartPre=/usr/bin/sleep 3
 ExecStart=/usr/bin/systemctl --no-block try-restart serial-gateway.service

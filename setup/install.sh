@@ -3,10 +3,12 @@
 # Tested on a Zero W with Pi OS Lite 32-bit and a Zero 2 W with 64-bit (trixie).
 #
 # Usage: sudo ./install.sh [--esphome] [--no-gui] [--ethernet] [--overlayfs] [--hostname NAME]
-#   (default)     ser2net plus the web GUI on port 80; every socket raw TCP
+#   (default)     the web GUI on port 80, and a ser2net per socket; every
+#                 socket raw TCP
 #   --esphome     also the ESPHome program, so sockets can be put in ESPHome
 #                 mode in the GUI. Build it first: tools/build-esphome.sh
-#   --no-gui      without the web GUI (edit /etc/ser2net.yaml by hand)
+#   --no-gui      without the web GUI: one ser2net, with four sockets in
+#                 /etc/ser2net.yaml to edit by hand
 #   --ethernet    option A (PoE HAT): also turn off Wi-Fi
 #   --overlayfs   make the root file system read-only (do this last; reboot needed)
 #   --hostname    host name (default serial-gateway). Home Assistant takes the
@@ -21,6 +23,7 @@ OVERLAYFS=0
 HOSTNAME_NEW=serial-gateway
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG_TXT=/boot/firmware/config.txt
+MAX_SOCKETS=16  # as in gui/serial_gateway_gui.py
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -72,7 +75,7 @@ apt-get -o DPkg::Lock::Timeout=600 install -y avahi-daemon
 echo "== Service user"
 id serialgw &>/dev/null || useradd --system --no-create-home --user-group --groups dialout serialgw
 
-echo "== udev: socket names and raw mode on USB serial ports"
+echo "== udev: port names and raw mode on USB serial ports"
 # The rules start this unit; it does nothing for sockets not in ESPHome mode.
 install -m 0644 "$REPO_DIR/systemd/serial-gateway-replug@.service" /etc/systemd/system/
 systemctl daemon-reload
@@ -85,18 +88,31 @@ udevadm trigger --action=add --subsystem-match=usbmisc
 
 echo "== ser2net"
 apt-get -o DPkg::Lock::Timeout=600 install -y ser2net
-# First run only: keep the packaged config and install the example (all four
-# sockets raw TCP). The web GUI rewrites it from its own settings.
-if [[ ! -f /etc/ser2net.yaml.orig ]]; then
-  cp /etc/ser2net.yaml /etc/ser2net.yaml.orig 2>/dev/null || touch /etc/ser2net.yaml.orig
-  cp "$REPO_DIR/ser2net/ser2net.yaml.example" /etc/ser2net.yaml
+# The GUI writes a ser2net config per raw or RFC 2217 socket and links the
+# sockets in ESPHome mode here; the ESPHome program (same user) opens the links
+# and keeps its preferences next to them.
+install -d -o serialgw -g serialgw /var/lib/serial-gateway /var/lib/serial-gateway/esphome /var/lib/serial-gateway/ser2net
+if [[ $GUI -eq 1 ]]; then
+  # One ser2net per socket, in place of the packaged service. A unit only runs
+  # while the GUI has a config for its socket (see the unit's condition).
+  systemctl disable --now ser2net
+  install -m 0644 "$REPO_DIR/systemd/serial-gateway-ser2net@.service" /etc/systemd/system/
+  systemctl daemon-reload
+  for n in $(seq "$MAX_SOCKETS"); do
+    systemctl enable --quiet "serial-gateway-ser2net@$n"
+    systemctl restart "serial-gateway-ser2net@$n"
+  done
+else
+  # First run only: keep the packaged config and install the example.
+  if [[ ! -f /etc/ser2net.yaml.orig ]]; then
+    cp /etc/ser2net.yaml /etc/ser2net.yaml.orig 2>/dev/null || touch /etc/ser2net.yaml.orig
+    cp "$REPO_DIR/ser2net/ser2net.yaml.example" /etc/ser2net.yaml
+  fi
+  # Names from before the ports were detected.
+  sed -i -E 's#/dev/serial-gateway/port([1-4])#/dev/serial-gateway/tty-1-1.\1#' /etc/ser2net.yaml
+  systemctl enable ser2net
+  systemctl restart ser2net || true
 fi
-systemctl enable ser2net
-systemctl restart ser2net || true
-
-# The GUI links the sockets in ESPHome mode here; the ESPHome program (same
-# user) opens the links and keeps its preferences next to them.
-install -d -o serialgw -g serialgw /var/lib/serial-gateway /var/lib/serial-gateway/esphome
 
 echo "== USBTMC bridge"
 # Starts only when a socket is in USBTMC mode (see the unit's condition).
@@ -136,14 +152,12 @@ if [[ $GUI -eq 1 ]]; then
   chown -R root:root /opt/serial-gateway/gui/static
   find /opt/serial-gateway/gui/static -type d -exec chmod 0755 {} +
   find /opt/serial-gateway/gui/static -type f -exec chmod 0644 {} +
-  # The GUI keeps its settings, account and password hash here and writes ser2net.yaml.
+  # The GUI keeps its settings, account and password hash here.
   install -d -m 0700 -o serialgw -g serialgw /etc/serial-gateway
-  chown root:serialgw /etc/ser2net.yaml
-  chmod 0664 /etc/ser2net.yaml
   # ...and may restart ser2net, the ESPHome program and the USBTMC bridge, nothing else.
-  cat > /etc/sudoers.d/serial-gateway <<'SUDOERS'
-serialgw ALL=(root) NOPASSWD: /usr/bin/systemctl restart ser2net, /usr/bin/systemctl restart serial-gateway, /usr/bin/systemctl restart serial-gateway-usbtmc
-SUDOERS
+  for unit in serial-gateway serial-gateway-usbtmc $(seq -f 'serial-gateway-ser2net@%g' "$MAX_SOCKETS"); do
+    echo "serialgw ALL=(root) NOPASSWD: /usr/bin/systemctl restart $unit"
+  done > /etc/sudoers.d/serial-gateway
   chmod 0440 /etc/sudoers.d/serial-gateway
   visudo -cf /etc/sudoers.d/serial-gateway
   install -m 0644 "$REPO_DIR/systemd/serial-gateway-gui.service" /etc/systemd/system/

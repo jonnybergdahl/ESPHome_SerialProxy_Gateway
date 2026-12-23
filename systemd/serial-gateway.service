@@ -1,5 +1,5 @@
 # Runs the ESPHome program (serial proxies for Home Assistant). It runs only
-# while at least one HAT socket is in ESPHome mode: the web GUI keeps a link
+# while at least one socket is in ESPHome mode: the web GUI keeps a link
 # in /var/lib/serial-gateway/esphome/ for each such socket and restarts this
 # unit when they change. With no links the condition below stops it from
 # starting, which is not an error.
@@ -8,7 +8,7 @@
 
 [Unit]
 Description=ESPHome serial proxy gateway
-After=network-online.target ser2net.service avahi-daemon.service
+After=network-online.target avahi-daemon.service
 Wants=network-online.target
 ConditionPathExistsGlob=/var/lib/serial-gateway/esphome/port*
 

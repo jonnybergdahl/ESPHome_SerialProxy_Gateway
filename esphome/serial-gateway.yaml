@@ -1,6 +1,6 @@
-# ESPHome host-platform build that exposes HAT sockets as ESPHome serial
+# ESPHome host-platform build that exposes USB sockets as ESPHome serial
 # proxies. It runs next to ser2net: each socket is in one mode (raw TCP,
-# RFC 2217 or ESPHome), chosen on the web GUI's Port settings page.
+# RFC 2217 or ESPHome), chosen on the web GUI's Sockets page.
 #
 # Build on the gateway itself (the host platform makes a native program for
 # the machine it is built on), with the box's name and MAC:
@@ -40,48 +40,31 @@ logger:
 api:
   encryption:
 
-# One uart + serial_proxy per HAT socket. The ports are links that the web
-# GUI keeps in /var/lib/serial-gateway/esphome/: portN points at
-# /dev/serial-gateway/portN (the udev name) only while socket N is in ESPHome
-# mode, so ESPHome never opens a socket that ser2net serves. Changing modes
-# restarts the program; no rebuild needed. The other sockets, and empty ones,
-# are reported as ports without a device (needs the patched components), so
-# Home Assistant doesn't list them.
+# One uart + serial_proxy per socket (esphome/socket.yaml). The number is fixed
+# in the program, so there is room for more sockets than most boxes have
+# (MAX_SOCKETS in gui/serial_gateway_gui.py). The ports are links that the web
+# GUI keeps in /var/lib/serial-gateway/esphome/: portN points at the socket's
+# device in /dev/serial-gateway/ only while socket N is in ESPHome mode, so
+# ESPHome never opens a socket that ser2net serves. Changing modes restarts the
+# program; no rebuild needed. The other sockets, and empty ones, are reported as
+# ports without a device (needs the patched components), so Home Assistant
+# doesn't list them.
 # The program opens its ports only when it starts; a udev rule restarts it when
 # a device is plugged in.
-# port_type: USB_SERIAL is only accepted for ESP32 usb_uart channels, so
-# host ports use TTL (the type is only a label for clients).
-# baud_rate is the setting at start; clients change it at runtime (needs the
-# patched components above). DTR/RTS changes from clients work with stock
-# ESPHome too.
-uart:
-  - id: uart_1
-    port: /var/lib/serial-gateway/esphome/port1
-    baud_rate: 115200
-  - id: uart_2
-    port: /var/lib/serial-gateway/esphome/port2
-    baud_rate: 115200
-  - id: uart_3
-    port: /var/lib/serial-gateway/esphome/port3
-    baud_rate: 115200
-  - id: uart_4
-    port: /var/lib/serial-gateway/esphome/port4
-    baud_rate: 115200
-
-serial_proxy:
-  - id: proxy_1
-    uart_id: uart_1
-    name: Socket 1
-    port_type: TTL
-  - id: proxy_2
-    uart_id: uart_2
-    name: Socket 2
-    port_type: TTL
-  - id: proxy_3
-    uart_id: uart_3
-    name: Socket 3
-    port_type: TTL
-  - id: proxy_4
-    uart_id: uart_4
-    name: Socket 4
-    port_type: TTL
+packages:
+  socket_1: !include {file: socket.yaml, vars: {n: "1"}}
+  socket_2: !include {file: socket.yaml, vars: {n: "2"}}
+  socket_3: !include {file: socket.yaml, vars: {n: "3"}}
+  socket_4: !include {file: socket.yaml, vars: {n: "4"}}
+  socket_5: !include {file: socket.yaml, vars: {n: "5"}}
+  socket_6: !include {file: socket.yaml, vars: {n: "6"}}
+  socket_7: !include {file: socket.yaml, vars: {n: "7"}}
+  socket_8: !include {file: socket.yaml, vars: {n: "8"}}
+  socket_9: !include {file: socket.yaml, vars: {n: "9"}}
+  socket_10: !include {file: socket.yaml, vars: {n: "10"}}
+  socket_11: !include {file: socket.yaml, vars: {n: "11"}}
+  socket_12: !include {file: socket.yaml, vars: {n: "12"}}
+  socket_13: !include {file: socket.yaml, vars: {n: "13"}}
+  socket_14: !include {file: socket.yaml, vars: {n: "14"}}
+  socket_15: !include {file: socket.yaml, vars: {n: "15"}}
+  socket_16: !include {file: socket.yaml, vars: {n: "16"}}

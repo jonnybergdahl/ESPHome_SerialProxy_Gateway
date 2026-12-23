@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
 """Web GUI for the serial gateway.
 
-Each HAT socket is in one mode:
-  raw      ser2net, raw TCP on port 300N, fixed serial settings
-  rfc2217  ser2net, RFC 2217 on port 300N, the settings are the start values
+A socket is a USB port that a device can be plugged into. Which ones there are
+is detected (see detect_sockets) and saved, so numbers don't move when a hub
+drops out. Each socket is in one mode:
+  raw      ser2net, raw TCP on port 3000+N, fixed serial settings
+  rfc2217  ser2net, RFC 2217 on port 3000+N, the settings are the start values
   esphome  ESPHome serial proxy, through the ESPHome API on port 6053
-  usbtmc   USBTMC bridge, raw SCPI on TCP port 300N, for test instruments
+  usbtmc   USBTMC bridge, raw SCPI on TCP port 3000+N, for test instruments
 
-- Status: what is plugged into each HAT socket, its mode, port and clients.
-- Settings: mode, serial settings, max clients and whether only the web terminal
-  may use the port (raw and RFC 2217), per socket. Saving writes
-  /etc/ser2net.yaml (raw and RFC 2217 sockets only) and the links in
-  /var/lib/serial-gateway/esphome/ that the ESPHome program opens (ESPHome
-  sockets only) and the USBTMC bridge's config (USBTMC sockets only), then
-  restarts whichever of them changed.
-- Terminal: a browser terminal on any socket but an ESPHome one (one more
-  client on its port, see max-connections). Its RTS, DTR and Bootloader buttons go
-  through ser2net's admin interface, which only listens on this box.
-- System: host name, addresses, Wi-Fi signal, uptime, service logs.
+- Status: what is plugged into each socket, its mode, port and clients.
+- Sockets: per socket its settings and a browser terminal.
+  Saving the connection settings writes the config of the socket's own ser2net
+  (raw and RFC 2217), the links in /var/lib/serial-gateway/esphome/ that the
+  ESPHome program opens and the USBTMC bridge's config, then restarts whichever
+  of them changed. Every socket has a ser2net of its own, because restarting a
+  shared one disconnects all sockets, and its reload (SIGHUP) crashes ser2net
+  4.6.4 when a changed port is in use.
+  The terminal is one more client on the socket's port (not for ESPHome
+  sockets). Its RTS, DTR and Bootloader buttons go through ser2net's admin
+  interface, which only listens on this box.
+- System: host name, addresses, Wi-Fi signal, uptime, service logs, and
+  detecting the ports again after another hub is connected.
 
 - Account: one user name and password, created in the browser on first
   start; the password can be changed on the Account page.
@@ -43,17 +47,24 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-SOCKETS = (1, 2, 3, 4)
-PORT_BASE = 3000  # socket N: TCP port 300N, except in ESPHome mode
+ROOT_PORT = "1-1"  # where the hub (or a single device) is, in kernel names
+DEFAULT_SOCKETS = ["1-1.1", "1-1.2", "1-1.3", "1-1.4"]  # until a hub is found
+MAX_SOCKETS = 16  # as many as esphome/serial-gateway.yaml and the units have
+PORT_BASE = 3000  # socket N: TCP port 3000+N, except in ESPHome mode
 ESPHOME_API_PORT = 6053
-SER2NET_ADMIN_PORT = 3000  # 127.0.0.1 only
-MODES = ("raw", "rfc2217", "esphome", "usbtmc")
+ADMIN_PORT_BASE = 3100  # socket N: its ser2net's admin interface, 127.0.0.1 only
+SER2NET_MODES = ("raw", "rfc2217")  # each such socket has its own ser2net
+MODES = SER2NET_MODES + ("esphome", "usbtmc")
 SESSION_HOURS = 12
 
 CONFIG_DIR = Path(os.environ.get("SG_CONFIG_DIR", "/etc/serial-gateway"))
 CONFIG_FILE = CONFIG_DIR / "gui.json"
-SER2NET_YAML = Path(os.environ.get("SG_SER2NET_YAML", "/etc/ser2net.yaml"))
+# N.yaml is there while socket N is in raw or RFC 2217 mode (systemd/serial-gateway-ser2net@.service).
+SER2NET_DIR = Path(os.environ.get("SG_SER2NET_DIR", "/var/lib/serial-gateway/ser2net"))
+SER2NET_UNIT = "serial-gateway-ser2net@{}"
+# udev/90-serial-gateway.rules: tty-1-1.3 or usbtmc-1-1.3 for what is on USB port 1-1.3.
 DEV_DIR = Path(os.environ.get("SG_DEV_DIR", "/dev/serial-gateway"))
+USB_DIR = Path(os.environ.get("SG_USB_DIR", "/sys/bus/usb/devices"))
 # The ESPHome program opens ESPHOME_DIR/portN (see esphome/serial-gateway.yaml).
 ESPHOME_DIR = Path(os.environ.get("SG_ESPHOME_DIR", "/var/lib/serial-gateway/esphome"))
 ESPHOME_PROGRAM = Path(os.environ.get("SG_ESPHOME_PROGRAM", "/opt/serial-gateway/program"))
@@ -66,6 +77,53 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 BAUD_RATES = (300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
 DEFAULT_PORT = {"mode": "raw", "baud": 9600, "bits": 8, "parity": "n", "stop": 1, "flow": "none",
                 "max_clients": 4, "web_only": False}
+# How the Terminal shows a socket: nothing here reaches the device's port.
+DEFAULT_TERMINAL = {"input": "keys", "eol": "cr", "size": "fit", "hex": False}
+
+
+# ---------------------------------------------------------------- sockets
+
+def detect_sockets(port=ROOT_PORT):
+    """The USB ports a device can be plugged into, in order: ["1-1.1", ...].
+
+    Follows hubs behind hubs (a 7-port hub is often two 4-port ones), and
+    leaves out ports with a network adapter, such as the Ethernet that is wired
+    to the hub on the ETH/USB HUB HAT. Empty when nothing is connected.
+    """
+    dev = USB_DIR / port
+    if not dev.exists():
+        return [] if port == ROOT_PORT else [port]
+    if read_attr(dev / "bDeviceClass") != "09":
+        network = any(dev.glob("*:*/net/*")) and not any(dev.glob("*:*/tty*"))
+        return [] if network else [port]
+    children = int(read_attr(dev / "maxchild") or 0)
+    return [p for i in range(1, children + 1) for p in detect_sockets(f"{port}.{i}")]
+
+
+def use_sockets(cfg, found):
+    """Number the sockets as found. Settings stay with their USB port."""
+    old = cfg.get("sockets", DEFAULT_SOCKETS)
+    ports = {p: cfg["ports"].get(str(n)) for n, p in enumerate(old, 1)}
+    terminal = {p: cfg["terminal"].get(str(n)) for n, p in enumerate(old, 1)}
+    cfg["sockets"] = found[:MAX_SOCKETS]
+    cfg["ports"] = {str(n): ports.get(p) for n, p in enumerate(cfg["sockets"], 1)}
+    cfg["terminal"] = {str(n): terminal.get(p) for n, p in enumerate(cfg["sockets"], 1)}
+    fill_defaults(cfg)
+
+
+def sockets(cfg):
+    return range(1, len(cfg.get("sockets", DEFAULT_SOCKETS)) + 1)
+
+
+def usb_port(cfg, n):
+    return cfg.get("sockets", DEFAULT_SOCKETS)[n - 1]
+
+
+def fill_defaults(cfg):
+    for key, defaults in (("ports", DEFAULT_PORT), ("terminal", DEFAULT_TERMINAL)):
+        old = cfg.get(key) or {}
+        cfg[key] = {str(n): {k: (old.get(str(n)) or {}).get(k, v) for k, v in defaults.items()}
+                    for n in sockets(cfg)}
 
 
 # ---------------------------------------------------------------- config
@@ -79,12 +137,7 @@ def load_config():
     # Older configs had a password but no user name.
     if cfg.get("password_hash") and not cfg.get("username"):
         cfg["username"] = "admin"
-    ports = cfg.setdefault("ports", {})
-    for n in SOCKETS:
-        p = ports.setdefault(str(n), {})
-        p.pop("rfc_baud", None)  # older configs had raw and RFC 2217 ports side by side
-        for k, v in DEFAULT_PORT.items():
-            p.setdefault(k, v)
+    fill_defaults(cfg)
     return cfg
 
 
@@ -146,43 +199,39 @@ def validate_port(p):
     return out
 
 
-def render_ser2net(cfg):
-    lines = [
+def validate_terminal(t):
+    out = {k: t[k] for k in DEFAULT_TERMINAL}
+    if (out["input"] not in ("keys", "lines") or out["eol"] not in ("cr", "lf", "crlf", "none")
+            or out["size"] not in ("fit", "80x24") or not isinstance(out["hex"], bool)):
+        raise ValueError("unknown terminal setting")
+    return out
+
+
+def render_ser2net(cfg, n):
+    p = cfg["ports"][str(n)]
+    # Web terminal only: listen on this box alone, where the GUI connects from.
+    accepter = f"tcp,127.0.0.1,{PORT_BASE + n}" if p["web_only"] else f"tcp,{PORT_BASE + n}"
+    if p["mode"] == "rfc2217":
+        accepter = "telnet(rfc2217)," + accepter
+    settings = f"{p['baud']}{p['parity']}{p['bits']}{p['stop']},local"
+    if p["flow"] == "rtscts":
+        settings += ",rtscts"
+    return "\n".join([
         "%YAML 1.1",
         "---",
-        "# Written by the serial gateway web GUI. Changes made here by hand are",
-        "# overwritten the next time settings are saved in the GUI.",
-        "#   HAT socket N: TCP port 300N, raw or RFC 2217 as set in the GUI.",
-        "#   Sockets in ESPHome and USBTMC mode are left out: other programs have them.",
-        "",
-        "# ser2net won't start on a file without any entry, which is what is left",
-        "# when no socket is in raw or RFC 2217 mode. This one does nothing.",
-        "define: &gateway serial-gateway",
+        f"# Socket {n}. Written by the serial gateway web GUI, which overwrites",
+        "# changes made here by hand.",
         "",
         "# The GUI's terminal sets DTR and RTS through this.",
         "admin:",
-        f"  accepter: tcp,127.0.0.1,{SER2NET_ADMIN_PORT}",
+        f"  accepter: tcp,127.0.0.1,{ADMIN_PORT_BASE + n}",
         "",
-    ]
-    for n in SOCKETS:
-        p = cfg["ports"][str(n)]
-        if p["mode"] not in ("raw", "rfc2217"):
-            continue
-        # Web terminal only: listen on this box alone, where the GUI connects from.
-        accepter = f"tcp,127.0.0.1,{PORT_BASE + n}" if p["web_only"] else f"tcp,{PORT_BASE + n}"
-        if p["mode"] == "rfc2217":
-            accepter = "telnet(rfc2217)," + accepter
-        settings = f"{p['baud']}{p['parity']}{p['bits']}{p['stop']},local"
-        if p["flow"] == "rtscts":
-            settings += ",rtscts"
-        lines += [
-            f"connection: &socket{n}",
-            f"  accepter: {accepter}",
-            f"  options: {{kickolduser: true, max-connections: {p['max_clients']}}}",
-            f"  connector: serialdev,{DEV_DIR}/port{n},{settings}",
-            "",
-        ]
-    return "\n".join(lines)
+        f"connection: &socket{n}",
+        f"  accepter: {accepter}",
+        f"  options: {{kickolduser: true, max-connections: {p['max_clients']}}}",
+        f"  connector: serialdev,{DEV_DIR}/tty-{usb_port(cfg, n)},{settings}",
+        "",
+    ])
 
 
 def sync_esphome_links(cfg):
@@ -191,23 +240,21 @@ def sync_esphome_links(cfg):
     Returns True when a link was added or removed (the program then needs a
     restart to open or let go of the port).
     """
-    changed = False
+    want = {f"port{n}": f"{DEV_DIR}/tty-{usb_port(cfg, n)}" for n in sockets(cfg)
+            if cfg["ports"][str(n)]["mode"] == "esphome"}
     if not ESPHOME_DIR.is_dir():
-        if not any(cfg["ports"][str(n)]["mode"] == "esphome" for n in SOCKETS):
+        if not want:
             return False
         ESPHOME_DIR.mkdir(parents=True)
-    for n in SOCKETS:
-        link = ESPHOME_DIR / f"port{n}"
-        target = str(DEV_DIR / f"port{n}")
-        want = cfg["ports"][str(n)]["mode"] == "esphome"
-        have = link.is_symlink() and os.readlink(link) == target
-        if want and not have:
-            if link.is_symlink() or link.exists():
-                link.unlink()
-            link.symlink_to(target)
-            changed = True
-        elif not want and (link.is_symlink() or link.exists()):
+    changed = False
+    for link in ESPHOME_DIR.glob("port*"):
+        if not link.is_symlink() or os.readlink(link) != want.get(link.name):
             link.unlink()
+            changed = True
+    for name, target in want.items():
+        link = ESPHOME_DIR / name
+        if not link.is_symlink():
+            link.symlink_to(target)
             changed = True
     return changed
 
@@ -217,14 +264,15 @@ def write_usbtmc(cfg):
 
     Returns True when it changed.
     """
-    ports = {n: cfg["ports"][str(n)] for n in SOCKETS}
-    sockets = {str(n): {"max_clients": p["max_clients"]} for n, p in ports.items() if p["mode"] == "usbtmc"}
-    if not sockets:
+    config = {str(n): {"device": f"{DEV_DIR}/usbtmc-{usb_port(cfg, n)}",
+                       "max_clients": cfg["ports"][str(n)]["max_clients"]}
+              for n in sockets(cfg) if cfg["ports"][str(n)]["mode"] == "usbtmc"}
+    if not config:
         if not USBTMC_CONFIG.exists():
             return False
         USBTMC_CONFIG.unlink()
         return True
-    text = json.dumps({"sockets": sockets}, indent=2)
+    text = json.dumps({"sockets": config}, indent=2)
     if read_attr(USBTMC_CONFIG) == text:
         return False
     USBTMC_CONFIG.write_text(text + "\n")
@@ -240,11 +288,11 @@ def read_attr(path):
         return None
 
 
-def device_info(n):
-    link = DEV_DIR / f"port{n}"
+def device_info(port):
+    link = DEV_DIR / f"tty-{port}"
     usbtmc = not link.exists()
     if usbtmc:
-        link = DEV_DIR / f"usbtmc{n}"
+        link = DEV_DIR / f"usbtmc-{port}"
         if not link.exists():
             return None
     tty = link.resolve().name
@@ -285,9 +333,9 @@ def _parse_addr(hexaddr):
     return str(ip), int(port, 16)
 
 
-def tcp_clients():
+def tcp_clients(cfg):
     """Established connections to our ports: {local_port: [remote_ip, ...]}."""
-    wanted = {PORT_BASE + n for n in SOCKETS} | {ESPHOME_API_PORT}
+    wanted = {PORT_BASE + n for n in sockets(cfg)} | {ESPHOME_API_PORT}
     out = {}
     for f in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
@@ -320,7 +368,7 @@ async def run(*cmd, timeout=10):
     return proc.returncode, out.decode(errors="replace").strip()
 
 
-async def system_info():
+async def system_info(cfg):
     info = {"hostname": socket.gethostname()}
     rc, out = await run("hostname", "-I")
     info["addresses"] = out.split() if rc == 0 else []
@@ -346,8 +394,13 @@ async def system_info():
     rc, out = await run("/usr/sbin/ser2net", "-v")
     # "/usr/sbin/ser2net version 4.6.4" -> "4.6.4"
     info["ser2net_version"] = out.splitlines()[0].split()[-1] if out and "version" in out else None
-    rc, out = await run("systemctl", "is-active", "ser2net")
-    info["ser2net_state"] = out
+    # One ser2net per raw or RFC 2217 socket; report the worst state.
+    units = [SER2NET_UNIT.format(n) for n in sockets(cfg) if cfg["ports"][str(n)]["mode"] in SER2NET_MODES]
+    info["ser2net_state"] = "inactive"
+    if units:
+        rc, out = await run("systemctl", "is-active", *units)
+        info["ser2net_state"] = next((x for x in out.split() if x != "active"), "active")
+    info["sockets"] = cfg.get("sockets", [])
     rc, out = await run("systemctl", "is-active", USBTMC_UNIT)
     info["usbtmc_state"] = out
     info["esphome_installed"] = esphome_installed()
@@ -512,29 +565,33 @@ async def index(request):
 
 async def api_status(request):
     cfg = request.app["cfg"]
-    clients = tcp_clients()
-    sockets = []
-    for n in SOCKETS:
+    clients = tcp_clients(cfg)
+    result = []
+    for n in sockets(cfg):
         settings = cfg["ports"][str(n)]
         esphome = settings["mode"] == "esphome"
         port = ESPHOME_API_PORT if esphome else PORT_BASE + n
-        sockets.append({
+        result.append({
             "socket": n,
             "port": port,
-            "device": device_info(n),
+            "usb_port": usb_port(cfg, n),
+            "device": device_info(usb_port(cfg, n)),
             "settings": settings,
+            "terminal": cfg["terminal"][str(n)],
             # ESPHome: the API clients of the whole program, not of this socket.
             "clients": clients.get(port, []),
         })
-    return web.json_response({"sockets": sockets, "baud_rates": BAUD_RATES,
-                              "esphome_installed": esphome_installed()})
+    return web.json_response({"sockets": result, "baud_rates": BAUD_RATES,
+                              "esphome_installed": esphome_installed(),
+                              # Set when a hub with other ports is connected.
+                              "new_ports": request.app["hub"]["new_ports"]})
 
 
 async def api_system(request):
-    return web.json_response(await system_info())
+    return web.json_response(await system_info(request.app["cfg"]))
 
 
-LOG_UNITS = {"ser2net": "ser2net", "esphome": ESPHOME_UNIT, "usbtmc": USBTMC_UNIT}
+LOG_UNITS = {"ser2net": SER2NET_UNIT.format("*"), "esphome": ESPHOME_UNIT, "usbtmc": USBTMC_UNIT}
 
 
 async def api_log(request):
@@ -549,51 +606,83 @@ async def restart(unit):
     return await run("sudo", "-n", "/usr/bin/systemctl", "restart", unit, timeout=60)
 
 
-async def api_settings(request):
-    cfg = request.app["cfg"]
-    body = await request.json()
+async def apply_settings(cfg):
+    """Write what the services read, and restart the ones that got something new.
+
+    Returns what was restarted; raises RuntimeError with a message for the user.
+    """
+    restarted = []
+
+    async def restart_unit(unit, name):
+        rc, out = await restart(unit)
+        if rc != 0:
+            raise RuntimeError(f"Saved, but restarting {name} failed: {out}")
+        restarted.append(name)
+
     try:
-        new = {str(n): validate_port(body["ports"][str(n)]) for n in SOCKETS}
+        # The USBTMC bridge before ser2net: it waits for a port that ser2net
+        # still has, but ser2net doesn't wait for one that the bridge has.
+        if write_usbtmc(cfg):
+            await restart_unit(USBTMC_UNIT, "the USBTMC bridge")
+        # ser2net before ESPHome: a socket moving to ESPHome must be let go before ESPHome opens it.
+        for n in write_ser2net(cfg):
+            await restart_unit(SER2NET_UNIT.format(n), f"socket {n}")
+        if sync_esphome_links(cfg) and esphome_installed():
+            await restart_unit(ESPHOME_UNIT, "ESPHome")
+    except OSError as e:
+        raise RuntimeError(f"Could not write the settings: {e}")
+    return restarted
+
+
+async def save_and_apply(cfg):
+    try:
+        save_config(cfg)
+        return web.json_response({"ok": True, "restarted": await apply_settings(cfg)})
+    except (OSError, RuntimeError) as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+async def api_settings(request):
+    """Connection settings of one or more sockets; the others keep theirs."""
+    cfg = request.app["cfg"]
+    try:
+        new = {n: validate_port(p) for n, p in (await read_json(request))["ports"].items()}
+        if not new.keys() <= cfg["ports"].keys():
+            raise ValueError("no such socket")
+    except (KeyError, ValueError, TypeError, AttributeError) as e:
+        return web.json_response({"ok": False, "error": f"Invalid settings: {e}"}, status=400)
+    async with request.app["settings_lock"]:
+        cfg["ports"].update(new)
+        return await save_and_apply(cfg)
+
+
+async def api_terminal(request):
+    """How the terminal shows one socket. Nothing is restarted."""
+    cfg = request.app["cfg"]
+    n = request.match_info["n"]
+    if n not in cfg["terminal"]:
+        raise web.HTTPNotFound()
+    try:
+        cfg["terminal"][n] = validate_terminal(await read_json(request))
     except (KeyError, ValueError, TypeError) as e:
         return web.json_response({"ok": False, "error": f"Invalid settings: {e}"}, status=400)
     async with request.app["settings_lock"]:
-        cfg["ports"] = new
-        try:
-            ser2net_changed = write_ser2net(cfg)
-        except OSError as e:
-            return web.json_response({"ok": False, "error": f"Could not write {SER2NET_YAML}: {e}"}, status=500)
         save_config(cfg)
-        restarted = []
-        # The USBTMC bridge before ser2net: it waits for a port that ser2net
-        # still has, but ser2net doesn't wait for one that the bridge has.
-        try:
-            usbtmc_changed = write_usbtmc(cfg)
-        except OSError as e:
-            return web.json_response({"ok": False, "error": f"Could not write {USBTMC_CONFIG}: {e}"}, status=500)
-        if usbtmc_changed:
-            rc, out = await restart(USBTMC_UNIT)
-            if rc != 0:
-                return web.json_response(
-                    {"ok": False, "error": f"Saved, but restarting the USBTMC bridge failed: {out}"}, status=500)
-            restarted.append("the USBTMC bridge")
-        # ser2net before ESPHome: a socket moving to ESPHome must be let go before ESPHome opens it.
-        if ser2net_changed:
-            rc, out = await restart("ser2net")
-            if rc != 0:
-                return web.json_response(
-                    {"ok": False, "error": f"Saved, but restarting ser2net failed: {out}"}, status=500)
-            restarted.append("ser2net")
-        try:
-            esphome_changed = sync_esphome_links(cfg)
-        except OSError as e:
-            return web.json_response({"ok": False, "error": f"Could not update {ESPHOME_DIR}: {e}"}, status=500)
-        if esphome_changed and esphome_installed():
-            rc, out = await restart(ESPHOME_UNIT)
-            if rc != 0:
-                return web.json_response(
-                    {"ok": False, "error": f"Saved, but restarting ESPHome failed: {out}"}, status=500)
-            restarted.append("ESPHome")
-    return web.json_response({"ok": True, "restarted": restarted})
+    return web.json_response({"ok": True})
+
+
+async def api_detect(request):
+    """Use the ports that are connected now."""
+    cfg = request.app["cfg"]
+    found = detect_sockets()
+    await asyncio.sleep(2)  # a hub that was just plugged in shows up bit by bit
+    if not found or detect_sockets() != found:
+        error = "The USB ports are still changing. Try again." if found else "No USB hub or device found."
+        return web.json_response({"ok": False, "error": error}, status=409)
+    async with request.app["settings_lock"]:
+        use_sockets(cfg, found)
+        request.app["hub"]["new_ports"] = 0
+        return await save_and_apply(cfg)
 
 
 IAC, DONT, DO, WONT, WILL, SB, SE = 255, 254, 253, 252, 251, 250, 240
@@ -665,7 +754,7 @@ async def set_lines(n, steps):
     writer = None
     try:
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection("127.0.0.1", SER2NET_ADMIN_PORT), 3)
+            asyncio.open_connection("127.0.0.1", ADMIN_PORT_BASE + n), 3)
         await until_prompt()
         for controls, wait in steps:
             writer.write(f"setportcontrol socket{n} {controls}\r\n".encode())
@@ -708,12 +797,23 @@ async def terminal_command(n, settings, text):
     return {"command": command, "lines": {command: on}}
 
 
+async def open_port(port):
+    """Connect to a socket's port. It needs a moment after new settings."""
+    for wait in (0.3, 0.5, 1, 2, 0):
+        try:
+            return await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 5)
+        except ConnectionRefusedError:
+            if not wait:
+                raise
+            await asyncio.sleep(wait)
+
+
 async def ws_terminal(request):
     """Bridge a browser WebSocket to the socket's TCP port on this box."""
     n = int(request.match_info["n"])
-    if n not in SOCKETS:
+    settings = request.app["cfg"]["ports"].get(str(n))
+    if not settings:
         raise web.HTTPNotFound()
-    settings = request.app["cfg"]["ports"][str(n)]
     mode = settings["mode"]
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
@@ -723,7 +823,7 @@ async def ws_terminal(request):
         return ws
     port = PORT_BASE + n
     try:
-        reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 5)
+        reader, writer = await open_port(port)
     except (OSError, asyncio.TimeoutError) as e:
         await ws.send_str(json.dumps({"error": f"Could not connect to port {port}: {e}"}))
         await ws.close()
@@ -774,32 +874,65 @@ async def no_cache(request, response):
 
 
 def write_ser2net(cfg):
-    """Returns True when the file changed."""
-    yaml = render_ser2net(cfg)
-    if read_attr(SER2NET_YAML) == yaml.strip():
-        return False
-    SER2NET_YAML.write_text(yaml)
-    return True
+    """Returns the sockets whose file changed, came or went."""
+    want = {n: render_ser2net(cfg, n) for n in sockets(cfg) if cfg["ports"][str(n)]["mode"] in SER2NET_MODES}
+    SER2NET_DIR.mkdir(parents=True, exist_ok=True)
+    changed = []
+    for n in range(1, MAX_SOCKETS + 1):
+        path = SER2NET_DIR / f"{n}.yaml"
+        if n not in want:
+            if path.exists():
+                path.unlink()
+                changed.append(n)
+        elif read_attr(path) != want[n].strip():
+            path.write_text(want[n])
+            changed.append(n)
+    return changed
 
 
 async def sync_on_start(app):
-    # The GUI's settings are the source: after an update (or an edited
-    # ser2net.yaml, or a wiped /var/lib) bring the services in line with them.
+    # The GUI's settings are the source: after an update (or a wiped /var/lib)
+    # bring the services in line with them.
+    if "sockets" not in app["cfg"] and (found := detect_sockets()):
+        use_sockets(app["cfg"], found)
+        save_config(app["cfg"])
     try:
-        if write_usbtmc(app["cfg"]):
-            await restart(USBTMC_UNIT)
-    except OSError as e:
-        print(f"Could not write {USBTMC_CONFIG}: {e}", file=sys.stderr)
-    try:
-        if write_ser2net(app["cfg"]):
-            await restart("ser2net")
-    except OSError as e:
-        print(f"Could not write {SER2NET_YAML}: {e}", file=sys.stderr)
-    try:
-        if sync_esphome_links(app["cfg"]) and esphome_installed():
-            await restart(ESPHOME_UNIT)
-    except OSError as e:
-        print(f"Could not update {ESPHOME_DIR}: {e}", file=sys.stderr)
+        await apply_settings(app["cfg"])
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+
+
+async def watch_ports(app, interval=5, settle=6):
+    """Notice a hub with ports that have no socket yet.
+
+    Wait until it has looked the same for a while: when a hub drops out and
+    comes back, its devices return one by one. Ports that are gone don't count,
+    so that a dropout or an unplugged hub never changes any numbers.
+    """
+    last, same = None, 0
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            found = detect_sockets()
+        except (OSError, ValueError):
+            continue
+        same = same + 1 if found == last else 0
+        last = found
+        if same < settle:
+            continue
+        cfg = app["cfg"]
+        if "sockets" not in cfg and found:
+            async with app["settings_lock"]:
+                use_sockets(cfg, found)
+                await save_and_apply(cfg)
+        new = set(found) - set(cfg.get("sockets", found))
+        app["hub"]["new_ports"] = min(len(found), MAX_SOCKETS) if new and len(cfg["sockets"]) < MAX_SOCKETS else 0
+
+
+async def background(app):
+    task = asyncio.create_task(watch_ports(app))
+    yield
+    task.cancel()
 
 
 def make_app():
@@ -808,7 +941,9 @@ def make_app():
     app["account_lock"] = asyncio.Lock()
     app["settings_lock"] = asyncio.Lock()
     app.on_response_prepare.append(no_cache)
+    app["hub"] = {"new_ports": 0}
     app.on_startup.append(sync_on_start)
+    app.cleanup_ctx.append(background)
     save_config(app["cfg"])  # keep the generated secret across restarts
     app.router.add_get("/", index)
     app.router.add_get("/login", login_page)
@@ -822,7 +957,9 @@ def make_app():
     app.router.add_get("/api/system", api_system)
     app.router.add_get("/api/log", api_log)
     app.router.add_post("/api/settings", api_settings)
-    app.router.add_get("/ws/terminal/{n}", ws_terminal)
+    app.router.add_post("/api/terminal/{n}", api_terminal)
+    app.router.add_post("/api/detect", api_detect)
+    app.router.add_get(r"/ws/terminal/{n:\d+}", ws_terminal)
     app.router.add_static("/static", STATIC_DIR)
     return app
 

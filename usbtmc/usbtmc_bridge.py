@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Raw SCPI over TCP for USBTMC instruments: socket N on TCP port 300N.
+"""Raw SCPI over TCP for USBTMC instruments: socket N on TCP port 3000+N.
 
-Serves the HAT sockets that are in USBTMC mode, listed in the config file the
-web GUI writes:
-  {"sockets": {"3": {"max_clients": 4}}}
+Serves the sockets that are in USBTMC mode, listed in the config file the web
+GUI writes:
+  {"sockets": {"3": {"device": "/dev/serial-gateway/usbtmc-1-1.3", "max_clients": 4}}}
 
 A client sends SCPI commands that end with a newline, and gets the reply to
 each query, like the raw SCPI port of a LAN instrument. In PyVISA:
@@ -35,7 +35,6 @@ from pathlib import Path
 
 PORT_BASE = 3000
 CONFIG_FILE = "/var/lib/serial-gateway/usbtmc.json"
-DEV_DIR = "/dev/serial-gateway"
 TIMEOUT = 10  # seconds an instrument may take to answer
 PROBE_TIMEOUT = 2
 READ_SIZE = 65536
@@ -278,8 +277,8 @@ class Socket:
             writer.close()
 
 
-async def run(config, dev_dir, timeout):
-    sockets = [Socket(int(n), int(s.get("max_clients", 4)), Instrument(f"{dev_dir}/usbtmc{n}", timeout))
+async def run(config, timeout):
+    sockets = [Socket(int(n), int(s.get("max_clients", 4)), Instrument(s["device"], timeout))
                for n, s in config["sockets"].items()]
     stop = asyncio.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -300,11 +299,10 @@ async def run(config, dev_dir, timeout):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", type=Path, default=Path(CONFIG_FILE))
-    ap.add_argument("--dev-dir", default=DEV_DIR)
     ap.add_argument("--timeout", type=float, default=TIMEOUT,
                     help="seconds an instrument may take to answer (default %(default)s)")
     args = ap.parse_args()
-    asyncio.run(run(json.loads(args.config.read_text()), args.dev_dir, args.timeout))
+    asyncio.run(run(json.loads(args.config.read_text()), args.timeout))
 
 
 if __name__ == "__main__":

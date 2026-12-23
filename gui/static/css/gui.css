@@ -45,44 +45,67 @@ pre {
   overflow-wrap: anywhere;
 }
 
-/* ---------- Port settings table ---------- */
-
-.ports-table th,
-.ports-table td {
-  padding-left: var(--space-2);
-  padding-right: var(--space-2);
-  vertical-align: middle;
+.notice {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
 }
 
-.ports-table .field {
-  width: 64px;
+/* ---------- Sockets ---------- */
+
+.socket-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 
-.ports-table .field.is-mid {
-  width: 96px;
+.socket-tab {
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  min-width: 0;
 }
 
-.ports-table .field.is-wide {
-  width: 104px;
+.socket-tab[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 
-.ports-table .field.is-mode,
-.ports-table .field.is-flow {
-  width: 132px;
+.socket-tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
-.ports-table .field.is-unused {
-  opacity: 0.45;
+.socket-tab .icon {
+  margin-left: var(--space-1);
+  font-size: 16px;
+  vertical-align: -3px;
+  color: var(--color-accent);
 }
 
-.ports-table input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-primary);
+.socket-tab small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
 }
 
-.ports-table input[type="number"] {
-  padding-right: var(--space-1);
+[data-conn-form] .card-header {
+  flex-wrap: wrap;
+}
+
+.socket-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-3) var(--space-4);
 }
 
 .card > .form-actions {
@@ -96,32 +119,27 @@ pre {
   cursor: default;
 }
 
-.terminal-toolbar {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-4);
+.terminal-card {
+  margin-top: var(--space-4);
+}
+
+.terminal-header {
   flex-wrap: wrap;
-  margin-bottom: var(--space-4);
 }
 
-.terminal-toolbar .field {
-  width: 150px;
-}
-
-.terminal-toolbar .form-actions {
+.terminal-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin-left: auto;
 }
 
-.terminal-lines {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  margin-bottom: var(--space-4);
+.terminal-buttons [aria-pressed="true"] .icon {
+  color: var(--color-accent);
 }
 
-.terminal-lines [aria-pressed="true"] .icon {
-  color: var(--color-accent);
+.terminal-settings {
+  margin-top: var(--space-4);
 }
 
 .log-output {
@@ -142,7 +160,7 @@ pre {
 /* xterm.js draws in here; js/gui.js gives it the theme's colours. */
 .terminal-screen {
   box-sizing: content-box; /* the fit add-on takes width and height as the space for text */
-  height: max(300px, 100vh - 466px);
+  height: max(300px, 100vh - 640px);
   padding: var(--space-3);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
@@ -209,16 +227,6 @@ pre {
 
 .state-icon.is-bad {
   color: var(--color-error);
-}
-
-@media (max-width: 560px) {
-  .terminal-toolbar .field {
-    width: 100%;
-  }
-
-  .terminal-toolbar .form-actions {
-    margin-left: 0;
-  }
 }
 
 .form-status.is-error {

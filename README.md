@@ -6,7 +6,7 @@ A Raspberry Pi Zero (W or 2 W) box that makes USB serial devices reachable over 
 
 ## How it works
 
-Each USB socket on the hub HAT is in one mode, chosen in the [web GUI](#web-gui), and only that mode is exposed:
+Each USB socket is in one mode, chosen in the [web GUI](#web-gui), and only that mode is exposed:
 
 | Mode | Served by | Connect with | Serial settings |
 |---|---|---|---|
@@ -15,7 +15,9 @@ Each USB socket on the hub HAT is in one mode, chosen in the [web GUI](#web-gui)
 | ESPHome | ESPHome [host-platform](https://esphome.io/components/host/) program | [Serial proxy](https://esphome.io/components/serial_proxy/) "Socket N" through the ESPHome API on port 6053 | Set by the client (Home Assistant) |
 | USBTMC | [USBTMC bridge](#usbtmc-instruments) | Raw SCPI: `TCPIP::<host>::300N::SOCKET` in PyVISA, or `socket://<host>:300N` | None |
 
-N is the socket number, so socket 1 is on port 3001. The URLs work with [serialx](https://puddly.github.io/serialx/). A socket's port follows the socket (`/dev/serial-gateway/portN`), so moving a device to another socket moves it to another port.
+N is the socket number, so socket 1 is on port 3001. The URLs work with [serialx](https://puddly.github.io/serialx/). A socket is a USB port, not a device, so moving a device to another socket moves it to another TCP port.
+
+The gateway detects which sockets there are: three on the PoE ETH/USB HUB HAT, whose fourth hub port is its Ethernet adapter, four on the USB HUB HAT, and seven on a 7-port hub, up to 16 in all. It saves them, so the numbers stay the same when a hub drops out. After connecting another hub, select **Detect ports** on the GUI's System page. Settings stay with their USB port.
 
 ```mermaid
 flowchart LR
@@ -28,9 +30,9 @@ flowchart LR
   tmc --> visa["PyVISA, SCPI clients"]
 ```
 
-- **One owner per socket:** ser2net's config leaves out the ESPHome and USBTMC sockets. The ESPHome program opens `/var/lib/serial-gateway/esphome/portN`, a link the GUI only creates for sockets in ESPHome mode. Changing modes needs no rebuild.
+- **One owner per socket:** each raw TCP or RFC 2217 socket has a ser2net of its own, with a config that the GUI writes to `/var/lib/serial-gateway/ser2net/N.yaml`, so changing one socket doesn't disconnect the others. The ESPHome program opens `/var/lib/serial-gateway/esphome/portN`, a link the GUI only creates for sockets in ESPHome mode. Changing modes needs no rebuild.
 - **The ESPHome program runs only when needed:** while at least one socket is in ESPHome mode. Avahi announces it to Home Assistant only while it runs.
-- **All four proxies are always in the API:** a client sees "Socket 1" to "Socket 4". Sockets that aren't in ESPHome mode, or were empty when the program started, are reported as ports without a device, and Home Assistant leaves them out of its list.
+- **All 16 proxies are always in the API:** a client sees "Socket 1" to "Socket 16". Sockets that don't exist, aren't in ESPHome mode, or were empty when the program started are reported as ports without a device, and Home Assistant leaves them out of its list.
 - **Sharing:** up to 4 clients (configurable) can share a raw TCP, RFC 2217 or USBTMC socket. An ESPHome serial proxy takes one client at a time.
 
 ## USBTMC instruments
@@ -92,7 +94,7 @@ The Waveshare 4-port HAT didn't work with a Zero 2 W here: its hub kept dropping
 
 ### PoE HAT (option A)
 
-The hub's fourth port is the Ethernet adapter, so there are three sockets, and the GUI's socket 4 is always empty:
+The hub's fourth port is the Ethernet adapter, so there are three sockets:
 
 | Socket | Position on the HAT |
 |---|---|
@@ -102,6 +104,8 @@ The hub's fourth port is the Ethernet adapter, so there are three sockets, and t
 
 **Plugging or unplugging a cable at the HAT can make its whole USB hub drop out**, which cuts Ethernet and every socket for up to 10 seconds. It recovers by itself. Plugging in at the device's end of the cable didn't cause it, so the likely cause is the contact between the HAT and the Pi moving, not power. Connect the cables to the HAT once and leave them there.
 
+After a dropout the hub can come back at full speed (12 Mbit/s instead of 480). Ethernet gets slower, and some devices stop working: the TinyS3 was detected but didn't answer. Check the hub's speed with `lsusb -t`. A reboot didn't help. What did: shut the Pi down, unplug Ethernet to cut the power, take the HAT off and put it back firmly.
+
 Wi-Fi can be turned off with `--ethernet` and a reboot. Ethernet is then the only way in. If it doesn't come up, put the SD card in another computer and remove the line `dtoverlay=disable-wifi` from `config.txt`; the box then uses Wi-Fi again, if it was set up before.
 
 ## Repository layout
@@ -109,7 +113,7 @@ Wi-Fi can be turned off with `--ethernet` and a reboot. Ethernet is then the onl
 | Path | What it is |
 |---|---|
 | `setup/install.sh` | Sets up stock Raspberry Pi OS Lite (32-bit on a Zero W): Bluetooth off, ser2net, the web GUI (unless `--no-gui`), the ESPHome program (`--esphome`), optional read-only root |
-| `ser2net/ser2net.yaml.example` | First ser2net config: sockets 1–4 on raw TCP 3001–3004, up to 4 clients each. The GUI rewrites it |
+| `ser2net/ser2net.yaml.example` | ser2net config for use without the web GUI (`--no-gui`): sockets 1–4 on raw TCP 3001–3004, up to 4 clients each |
 | `gui/` | Web GUI: `serial_gateway_gui.py` (aiohttp) and `static/` (pages in the Web_Bergdahl_Template look) |
 | `systemd/serial-gateway-gui.service` | Web GUI service unit (user `serialgw`, port 80) |
 | `esphome/serial-gateway.yaml` | ESPHome host config |
@@ -117,9 +121,10 @@ Wi-Fi can be turned off with `--ethernet` and a reboot. Ethernet is then the onl
 | `systemd/serial-gateway.service` | ESPHome program service unit (runs only while a socket is in ESPHome mode) |
 | `usbtmc/usbtmc_bridge.py` | USBTMC bridge: raw SCPI over TCP, Python without extra packages |
 | `systemd/serial-gateway-usbtmc.service` | USBTMC bridge service unit (runs only while a socket is in USBTMC mode) |
+| `systemd/serial-gateway-ser2net@.service` | ser2net for one socket (runs only while the socket is in raw TCP or RFC 2217 mode) |
 | `systemd/serial-gateway-replug@.service` | Restarts the ESPHome program when a device is plugged into a socket in ESPHome mode; started by the udev rules |
 | `avahi/serial-gateway.service` | Template for the ESPHome mDNS record, so Home Assistant discovers the box |
-| `udev/90-serial-gateway.rules` | Names the HAT sockets `/dev/serial-gateway/port1`–`port4` (`usbtmc1`–`usbtmc4` for USBTMC instruments), and puts USB serial ports in raw mode without echo when they appear |
+| `udev/90-serial-gateway.rules` | Names devices by USB port, `/dev/serial-gateway/tty-1-1.3` for port 3 of the hub (`usbtmc-1-1.3` for USBTMC instruments), and puts USB serial ports in raw mode without echo when they appear |
 | `udev/serial-raw.py` | Turns off echo on a new serial port right after opening it; run by the udev rules |
 | `patches/host-uart-load-settings.patch`, `tools/prepare-components.sh` | Patched ESPHome `uart` + `serial_proxy`, so on host client baud changes work and clients see the USB device behind each port (see below) |
 | `tools/serial-echo/` | Test firmware for an ESP32-S3 with native USB: echoes lines and reports the baud rate and DTR/RTS the host sets |
@@ -139,13 +144,12 @@ Until the account is created, anyone who can reach the gateway can create it, so
 
 | Page | What it does |
 |---|---|
-| Status | One card per HAT socket: the device (product, tty, driver, USB ID, serial number), its mode, address or port, and connected clients. Refreshes every 3 seconds |
-| Terminal | A terminal ([xterm.js](https://xtermjs.org)) on a raw TCP, RFC 2217 or USBTMC socket, as one more client. Every key goes straight to the device, so logins, Tab, arrow keys, Ctrl+C and full-screen programs work, for example on the serial console of a firewall or server. **Whole lines** sends one line at a time instead; USBTMC sockets start in it. Enter sends CR, LF or CR+LF, the screen fits the page or is 80 × 24, and there is a hex view. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally |
-| Port settings | Per socket: mode, baud rate, format (such as 8N1), RTS/CTS flow control, max clients and **Web terminal only**, which closes a raw TCP or RFC 2217 socket's port to the network, so a console can only be used from the Terminal page after signing in. Saving updates `/etc/ser2net.yaml` and the ESPHome links, and restarts ser2net, the ESPHome program or the USBTMC bridge if its part changed, which disconnects its clients |
-| System | Host name, addresses, Wi-Fi signal, uptime, load, memory, CPU temperature, state of ser2net, the ESPHome program and the USBTMC bridge, and their logs |
+| Status | One card per socket: the device (product, tty, driver, USB ID, serial number), its mode, address or port, and connected clients. Refreshes every 3 seconds |
+| Sockets | Pick a socket to see its settings and terminal. **Connection**: mode, baud rate, format (such as 8N1), RTS/CTS flow control, and whether it is reachable from the network (1–8 clients) or from the **Web terminal only**, so a console can only be used from this page after signing in. **Save and reconnect** disconnects that socket's clients only, except that sockets in ESPHome mode share one program, and those in USBTMC mode one bridge. **Terminal**: a terminal ([xterm.js](https://xtermjs.org)) on a raw TCP, RFC 2217 or USBTMC socket, as one more client. It stays connected while you look at another socket. Every key goes straight to the device, so logins, Tab, arrow keys, Ctrl+C and full-screen programs work, for example on the serial console of a firewall or server. **Whole lines** sends one line at a time instead; USBTMC sockets start in it. Enter sends CR, LF or CR+LF, the screen fits the page or is 80 × 24, and there is a hex view; these are saved per socket. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally |
+| System | Host name, addresses, Wi-Fi signal, uptime, load, memory, CPU temperature, state of ser2net, the ESPHome program and the USBTMC bridge, their logs, and **Detect ports** |
 | Account | The user name, and changing the password (signs out other browsers) |
 
-It runs as the `serialgw` user (group `dialout`, `adm` for the journal), binds port 80 through `CAP_NET_BIND_SERVICE`, and keeps its settings, user name, password hash (scrypt) and session secret in `/etc/serial-gateway/gui.json`. Sessions are an HMAC-signed cookie valid for 12 hours. A sudoers rule lets it restart ser2net, the ESPHome program (`serial-gateway`) and the USBTMC bridge (`serial-gateway-usbtmc`) and nothing else. Its settings win: at start it rewrites `/etc/ser2net.yaml` if that differs. It is plain HTTP, meant for a trusted LAN. With `--overlayfs` (read-only root), saved settings are lost at reboot.
+It runs as the `serialgw` user (group `dialout`, `adm` for the journal), binds port 80 through `CAP_NET_BIND_SERVICE`, and keeps its settings, user name, password hash (scrypt) and session secret in `/etc/serial-gateway/gui.json`. Sessions are an HMAC-signed cookie valid for 12 hours. A sudoers rule lets it restart the sockets' ser2net services (`serial-gateway-ser2net@N`), the ESPHome program (`serial-gateway`) and the USBTMC bridge (`serial-gateway-usbtmc`) and nothing else. Its settings win: at start it rewrites the sockets' ser2net configs if they differ. It is plain HTTP, meant for a trusted LAN. With `--overlayfs` (read-only root), saved settings are lost at reboot.
 
 Files in `gui/static/`: `index.html` and `login.html`, the template's `css/theme.css`, `css/app.css`, `js/app.js`, `js/search.js` and `js/theme.js` unchanged, and the gateway's own `css/gui.css`, `js/gui.js` and `assets/app-icon.svg`. `vendor/xterm/` holds xterm.js 6.0.0 and its fit add-on 0.11.0, unmodified from npm (MIT, licenses included), so the terminal works without internet access.
 
@@ -172,7 +176,7 @@ Pi Zero W v1.1, Raspberry Pi OS Lite 32-bit (trixie), ser2net 4.6.4, Waveshare 4
 
 ### On the Pi with the PoE HAT
 
-Pi Zero 2 W Rev 1.0, Raspberry Pi OS Lite 64-bit (trixie), ETH/USB HUB HAT on PoE, TinyS3 with the echo firmware and an ESP32 board with a CP2104 (2026-12-22):
+Pi Zero 2 W Rev 1.0, Raspberry Pi OS Lite 64-bit (trixie), ETH/USB HUB HAT on PoE, TinyS3 with the echo firmware and an ESP32 board with a CP2104 (2026-12-22, unless noted):
 
 | What | Result |
 |---|---|
@@ -181,10 +185,12 @@ Pi Zero 2 W Rev 1.0, Raspberry Pi OS Lite 64-bit (trixie), ETH/USB HUB HAT on Po
 | Plugging in | At the HAT: the hub and Ethernet often drop out. At the device's end of the cable: 5 of 5 replugs clean. See [PoE HAT](#poe-hat-option-a) |
 | ESPHome build | 8 min including installing ESPHome; 21 s after a small change |
 | Home Assistant | 2026.12.3 discovers and adds it, and sets its own key; connections without a key or with the all-zeros key are refused. The ESP32 board is listed as "CP2104 USB to UART Bridge Controller" |
-| Reboot | ser2net and the web GUI start by themselves |
+| ESPHome mode, TinyS3 (2026-12-23) | 20 lines of 192 characters echoed intact at 115200; an unsupported baud rate and an empty socket give the client an error |
+| Hub stuck at full speed (2026-12-23) | The TinyS3 was detected but didn't answer. Reseating the HAT fixed it, see [PoE HAT](#poe-hat-option-a) |
+| Reboot | ser2net and the web GUI start by themselves. In ESPHome mode Home Assistant also reconnects by itself (tested by cutting the power) |
 | USBTMC | Rigol MSO1104Z in socket 3, from a Mac over the network: 50 `*IDN?` in 0.6 s, PNG screenshots in 1.2 s, a 1.15 MB BMP in 2.4 s, all intact. Three clients at once each get their own replies. After a bad query it works again in 10 s, and restarting the bridge during a screenshot leaves nothing behind in the scope |
 | USBTMC, second instrument | Rigol DM3058E multimeter, swapped in for the scope while the bridge kept running: 21 `*IDN?` at 5–9 ms each, and DC voltage readings at about two a second |
-| Not tested | USBTMC with PyVISA, in the web terminal, with commands that carry binary data, or with the USB hub at high speed (it had fallen back to full speed); RFC 2217, data through the ESPHome API, a reboot in ESPHome mode, running for a long time |
+| Not tested | USBTMC with PyVISA, in the web terminal, with commands that carry binary data, or with the USB hub at high speed (it had fallen back to full speed); RFC 2217, running for a long time |
 
 ### Web terminal
 
@@ -242,4 +248,4 @@ Tested through the proxy with the TinyS3: 9600 8E1, 57600 8O2, 19200 7N1 and 230
 
 ## Open questions
 
-- Does an ordinary USB hub on an OTG cable work instead of the HAT? The HAT is a USB hub too, so a hub's first four ports should get the same socket names. Not tested yet.
+- Does an ordinary USB hub on an OTG cable work instead of the HAT? The detection follows hubs behind hubs, which is how many 7-port hubs are built, but has only been tested with made-up ones.

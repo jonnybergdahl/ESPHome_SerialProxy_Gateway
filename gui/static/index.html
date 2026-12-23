@@ -77,9 +77,8 @@
     <nav class="sidebar" id="sidebar" aria-label="Main">
       <ul class="nav">
         <li><a class="nav-link" href="#status"><span class="icon">usb</span>Status</a></li>
-        <li><a class="nav-link" href="#terminal"><span class="icon">terminal</span>Terminal</a></li>
+        <li><a class="nav-link" href="#sockets"><span class="icon">terminal</span>Sockets</a></li>
         <li class="nav-section">Gateway</li>
-        <li><a class="nav-link" href="#ports"><span class="icon">tune</span>Port settings</a></li>
         <li><a class="nav-link" href="#system"><span class="icon">memory</span>System</a></li>
       </ul>
     </nav>
@@ -90,68 +89,43 @@
       <section class="page" data-page="status">
         <header class="page-header">
           <h1>Status</h1>
-          <p>The four USB sockets on the hub, their TCP ports and who is connected. Refreshes every 3 seconds.</p>
+          <p>The USB sockets, their TCP ports and who is connected. Refreshes every 3 seconds.</p>
         </header>
+        <p class="notice" data-new-ports hidden></p>
         <div class="grid" data-sockets></div>
-        <p class="muted page-note">Raw TCP carries bytes at the fixed settings from Port settings. RFC 2217 lets the client set baud rate, framing and DTR/RTS. ESPHome sockets are used from Home Assistant. USBTMC is for test instruments such as oscilloscopes: clients send SCPI commands and get the replies.</p>
+        <p class="muted page-note">Raw TCP carries bytes at the fixed settings from Sockets. RFC 2217 lets the client set baud rate, framing and DTR/RTS. ESPHome sockets are used from Home Assistant. USBTMC is for test instruments such as oscilloscopes: clients send SCPI commands and get the replies.</p>
       </section>
 
-      <section class="page" data-page="terminal" hidden>
+      <section class="page" data-page="sockets" hidden>
         <header class="page-header">
-          <h1>Terminal</h1>
-          <p>Talk to a device on a raw TCP, RFC 2217 or USBTMC socket, as one more client next to the others. Sockets in ESPHome mode belong to Home Assistant.</p>
+          <h1>Sockets</h1>
+          <p>Pick a socket to change its settings or use its terminal.</p>
         </header>
-        <div class="card">
-          <div class="terminal-toolbar">
-            <label class="field">
-              <span>Socket</span>
-              <span class="select"><select data-term-socket></select></span>
-            </label>
-            <label class="field">
-              <span>Input</span>
-              <span class="select">
-                <select data-term-mode>
-                  <option value="keys">Every key</option>
-                  <option value="lines">Whole lines</option>
-                </select>
-              </span>
-            </label>
-            <label class="field">
-              <span>Enter sends</span>
-              <span class="select">
-                <select data-term-eol>
-                  <option value="cr" selected>CR</option>
-                  <option value="lf">LF</option>
-                  <option value="crlf">CR+LF</option>
-                  <option value="none">Nothing</option>
-                </select>
-              </span>
-            </label>
-            <label class="field">
-              <span>Size</span>
-              <span class="select">
-                <select data-term-size>
-                  <option value="fit">Fit the page</option>
-                  <option value="80x24">80 × 24</option>
-                </select>
-              </span>
-            </label>
-            <div class="form-actions">
-              <button class="button" type="button" data-term-connect><span class="icon">link</span><span>Connect</span></button>
+        <p class="notice" data-new-ports hidden></p>
+        <div class="socket-tabs" data-socket-tabs></div>
+
+        <form class="card" data-conn-form>
+          <header class="card-header"><span class="icon">tune</span><h2>Connection</h2><code class="card-header-meta" data-conn-address></code></header>
+          <div class="socket-fields" data-conn-fields></div>
+          <p class="muted" data-conn-note></p>
+          <div class="form-actions">
+            <button class="button" type="submit"><span class="icon">save</span>Save and reconnect</button>
+            <span class="form-status" role="status" data-conn-status></span>
+          </div>
+        </form>
+
+        <div class="card terminal-card" data-term-card>
+          <header class="card-header terminal-header">
+            <span class="icon">terminal</span><h2>Terminal</h2>
+            <div class="terminal-buttons">
+              <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="rts"><span class="icon">toggle_off</span>RTS</button>
+              <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="dtr"><span class="icon">toggle_off</span>DTR</button>
+              <button class="button secondary" type="button" disabled data-term-bootloader><span class="icon">memory</span>Bootloader</button>
               <button class="button secondary" type="button" data-term-clear><span class="icon">clear_all</span>Clear</button>
+              <button class="button" type="button" data-term-connect><span class="icon">link</span><span>Connect</span></button>
             </div>
-          </div>
-          <div class="terminal-lines">
-            <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="rts"><span class="icon">toggle_off</span>RTS</button>
-            <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="dtr"><span class="icon">toggle_off</span>DTR</button>
-            <button class="button secondary" type="button" disabled data-term-bootloader><span class="icon">memory</span>Bootloader</button>
-            <label class="check">
-              <input type="checkbox" data-term-hex>
-              <span>Hex</span>
-            </label>
-            <span class="muted" data-term-lines-note></span>
-          </div>
-          <div class="terminal-screen" data-term-screen></div>
+          </header>
+          <div data-term-screens></div>
           <form class="terminal-input" data-term-form hidden>
             <label class="field">
               <span>Send</span>
@@ -159,39 +133,31 @@
             </label>
             <button class="button secondary" type="submit" disabled data-term-send><span class="icon">send</span>Send</button>
           </form>
+          <div class="socket-fields terminal-settings">
+            <label class="field">
+              <span>Input</span>
+              <span class="select"><select data-term-set="input"><option value="keys">Every key</option><option value="lines">Whole lines</option></select></span>
+            </label>
+            <label class="field">
+              <span>Enter sends</span>
+              <span class="select"><select data-term-set="eol"><option value="cr">CR</option><option value="lf">LF</option><option value="crlf">CR+LF</option><option value="none">Nothing</option></select></span>
+            </label>
+            <label class="field">
+              <span>Size</span>
+              <span class="select"><select data-term-set="size"><option value="fit">Fit the page</option><option value="80x24">80 × 24</option></select></span>
+            </label>
+            <label class="field">
+              <span>Show as</span>
+              <span class="select"><select data-term-set="hex"><option value="false">Text</option><option value="true">Hex</option></select></span>
+            </label>
+          </div>
+          <p class="muted" data-term-note></p>
         </div>
-        <p class="muted page-note">Every key goes straight to the device, as in a terminal program: Tab, arrow keys and Ctrl+C work, and you only see what you type if the device echoes it. Whole lines is for devices that take one command at a time, such as test instruments. To copy, select text and press Ctrl+C (⌘C on a Mac); paste with Ctrl+Shift+V (⌘V). The browser keeps a few keys for itself, such as Ctrl+W and Ctrl+T.</p>
-        <p class="muted page-note">Garbage on the screen usually means the wrong baud rate. A serial line doesn't tell the device how big the screen is, so if a full-screen program looks wrong, pick 80 × 24.</p>
-        <p class="muted page-note">Bootloader is for ESP32 and ESP8266 boards with a USB-serial chip. An ESP32 sends its boot message at 115200 baud, so set the socket to that or it shows as garbage. An ESP8266 sends it at 74880, which the gateway doesn't have. Turn RTS on and off to start the normal firmware again. On boards with native USB, such as an ESP32-S3, it depends on the firmware, and the board may disconnect.</p>
-      </section>
 
-      <section class="page" data-page="ports" hidden>
-        <header class="page-header">
-          <h1>Port settings</h1>
-          <p>Each socket is in one mode, on one port. Raw TCP, RFC 2217 and USBTMC use TCP port 300N (socket 1 on 3001); ESPHome sockets are serial proxies in Home Assistant, through the ESPHome API on port 6053.</p>
-        </header>
-        <form data-ports-form>
-          <div class="card">
-            <header class="card-header"><span class="icon">tune</span><h2>Sockets</h2></header>
-            <div class="table-wrap">
-              <table class="table ports-table">
-                <thead>
-                  <tr>
-                    <th>Socket</th><th>Mode</th><th>Baud rate</th><th>Format</th><th>Flow control</th><th>Max clients</th><th>Web terminal only</th>
-                  </tr>
-                </thead>
-                <tbody data-ports-rows></tbody>
-              </table>
-            </div>
-            <p class="muted">Raw TCP: the serial settings are fixed. RFC 2217: they are the start values, and the client changes them. ESPHome: Home Assistant sets them. USBTMC (test instruments) has none. RTS/CTS flow control needs a device with both lines wired; without them the device may get no data.</p>
-            <p class="muted">Web terminal only closes the TCP port to the network, so the device can only be used from the Terminal page, after signing in. Use it for consoles, such as a firewall or a server. It works in Raw TCP and RFC 2217 mode.</p>
-            <p class="muted">Saving restarts ser2net, the ESPHome program and the USBTMC bridge when their sockets changed, which disconnects their clients.</p>
-          </div>
-          <div class="form-actions">
-            <button class="button" type="submit"><span class="icon">save</span>Save</button>
-            <span class="form-status" role="status" data-ports-status></span>
-          </div>
-        </form>
+        <p class="muted page-note">Raw TCP keeps the serial settings fixed. In RFC 2217 mode they are the start values, and the client changes them. ESPHome is for Home Assistant, which sets them itself. USBTMC is for test instruments, which have none. RTS/CTS flow control needs a device with both lines wired.</p>
+        <p class="muted page-note">Web terminal only closes the TCP port to the network, so the device can only be used from this page, after signing in. Use it for consoles, such as a firewall or a server.</p>
+        <p class="muted page-note">Every key goes straight to the device, as in a terminal program: Tab, arrow keys and Ctrl+C work, and you only see what you type if the device echoes it. Whole lines is for devices that take one command at a time, such as test instruments. Garbage on the screen usually means the wrong baud rate. If a full-screen program looks wrong, pick 80 × 24.</p>
+        <p class="muted page-note">Bootloader is for ESP32 and ESP8266 boards with a USB-serial chip. An ESP32 sends its boot message at 115200 baud, so set the socket to that or it shows as garbage. An ESP8266 sends it at 74880, which the gateway doesn't have. To start the normal firmware again, turn RTS on and off.</p>
       </section>
 
       <section class="page" data-page="system" hidden>
@@ -203,6 +169,15 @@
           <div class="card">
             <header class="card-header"><span class="icon">developer_board</span><h2>Gateway</h2></header>
             <dl class="details" data-sys-info></dl>
+          </div>
+          <div class="card">
+            <header class="card-header"><span class="icon">usb</span><h2>Sockets</h2></header>
+            <dl class="details" data-ports-info></dl>
+            <p class="muted">Connected another hub? Detect the ports to number them as sockets. Settings stay with their USB port, and new ports start in raw TCP mode.</p>
+            <div class="form-actions">
+              <button class="button secondary" type="button" data-detect><span class="icon">refresh</span>Detect ports</button>
+              <span class="form-status" role="status" data-detect-status></span>
+            </div>
           </div>
           <div class="card">
             <header class="card-header"><span class="icon">lan</span><h2>ser2net</h2></header>
