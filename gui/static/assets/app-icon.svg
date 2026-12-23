@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Serial Gateway: a D-sub serial connector on brand blue. -->
+  <!-- USB Port Gateway: a D-sub serial connector on brand blue. -->
   <rect width="64" height="64" rx="14" fill="#0093dd"/>
   <path d="M10 22h44l-5 20H15Z" fill="none" stroke="#ffffff" stroke-width="4" stroke-linejoin="round"/>
   <g fill="#ffffff">

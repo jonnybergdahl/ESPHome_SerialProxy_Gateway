@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Sets up a Pi Zero (W or 2 W) on stock Raspberry Pi OS Lite as a serial gateway.
+# Sets up a Pi Zero (W or 2 W) on stock Raspberry Pi OS Lite as a USB Port Gateway.
 # Tested on a Zero W with Pi OS Lite 32-bit and a Zero 2 W with 64-bit (trixie).
 #
 # Usage: sudo ./install.sh [--esphome] [--no-gui] [--ethernet] [--overlayfs] [--hostname NAME]
-#   (default)     the web GUI on port 80, and a ser2net per socket; every
-#                 socket raw TCP
-#   --esphome     also the ESPHome program, so sockets can be put in ESPHome
+#   (default)     the web GUI on port 80, and a ser2net per USB port;
+#                 every port raw TCP
+#   --esphome     also the ESPHome program, so ports can be put in ESPHome
 #                 mode in the GUI. Build it first: tools/build-esphome.sh
-#   --no-gui      without the web GUI: one ser2net, with four sockets in
+#   --no-gui      without the web GUI: one ser2net, with four ports in
 #                 /etc/ser2net.yaml to edit by hand
 #   --ethernet    option A (PoE HAT): also turn off Wi-Fi
 #   --overlayfs   make the root file system read-only (do this last; reboot needed)
-#   --hostname    host name (default serial-gateway). Home Assistant takes the
+#   --hostname    host name (default usb-gateway). Home Assistant takes the
 #                 device name from the mDNS host name, and the ESPHome program
 #                 is built with it, so build after setting it.
 set -euo pipefail
@@ -20,10 +20,10 @@ ESPHOME=0
 GUI=1
 ETHERNET=0
 OVERLAYFS=0
-HOSTNAME_NEW=serial-gateway
+HOSTNAME_NEW=usb-gateway
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG_TXT=/boot/firmware/config.txt
-MAX_SOCKETS=16  # as in gui/serial_gateway_gui.py
+MAX_SOCKETS=16  # as in gui/usb_port_gateway_gui.py
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -49,7 +49,7 @@ if [[ $ESPHOME -eq 1 ]]; then
   # Check before changing anything else.
   BUILD="$REPO_DIR/esphome/.esphome/build/$HOSTNAME_NEW"
   PROGRAM="$BUILD/.pioenvs/$HOSTNAME_NEW/program"
-  if [[ ! -x "$PROGRAM" || ! -f "$BUILD/serial-gateway.env" ]]; then
+  if [[ ! -x "$PROGRAM" || ! -f "$BUILD/usb-port-gateway.env" ]]; then
     echo "No ESPHome build for $HOSTNAME_NEW. Set the host name, then run" >&2
     echo "tools/build-esphome.sh as your normal user first." >&2
     exit 1
@@ -73,15 +73,15 @@ apt-get -o DPkg::Lock::Timeout=600 update
 apt-get -o DPkg::Lock::Timeout=600 install -y avahi-daemon
 
 echo "== Service user"
-id serialgw &>/dev/null || useradd --system --no-create-home --user-group --groups dialout serialgw
+id usbgw &>/dev/null || useradd --system --no-create-home --user-group --groups dialout usbgw
 
 echo "== udev: port names and raw mode on USB serial ports"
 # The rules start this unit; it does nothing for sockets not in ESPHome mode.
-install -m 0644 "$REPO_DIR/systemd/serial-gateway-replug@.service" /etc/systemd/system/
+install -m 0644 "$REPO_DIR/systemd/usb-port-gateway-replug@.service" /etc/systemd/system/
 systemctl daemon-reload
-install -d /opt/serial-gateway
-install -m 0755 "$REPO_DIR/udev/serial-raw.py" /opt/serial-gateway/serial-raw
-install -m 0644 "$REPO_DIR/udev/90-serial-gateway.rules" /etc/udev/rules.d/
+install -d /opt/usb-port-gateway
+install -m 0755 "$REPO_DIR/udev/serial-raw.py" /opt/usb-port-gateway/serial-raw
+install -m 0644 "$REPO_DIR/udev/90-usb-port-gateway.rules" /etc/udev/rules.d/
 udevadm control --reload
 udevadm trigger --action=add --subsystem-match=tty
 udevadm trigger --action=add --subsystem-match=usbmisc
@@ -91,16 +91,16 @@ apt-get -o DPkg::Lock::Timeout=600 install -y ser2net
 # The GUI writes a ser2net config per raw or RFC 2217 socket and links the
 # sockets in ESPHome mode here; the ESPHome program (same user) opens the links
 # and keeps its preferences next to them.
-install -d -o serialgw -g serialgw /var/lib/serial-gateway /var/lib/serial-gateway/esphome /var/lib/serial-gateway/ser2net
+install -d -o usbgw -g usbgw /var/lib/usb-port-gateway /var/lib/usb-port-gateway/esphome /var/lib/usb-port-gateway/ser2net
 if [[ $GUI -eq 1 ]]; then
   # One ser2net per socket, in place of the packaged service. A unit only runs
   # while the GUI has a config for its socket (see the unit's condition).
   systemctl disable --now ser2net
-  install -m 0644 "$REPO_DIR/systemd/serial-gateway-ser2net@.service" /etc/systemd/system/
+  install -m 0644 "$REPO_DIR/systemd/usb-port-gateway-ser2net@.service" /etc/systemd/system/
   systemctl daemon-reload
   for n in $(seq "$MAX_SOCKETS"); do
-    systemctl enable --quiet "serial-gateway-ser2net@$n"
-    systemctl restart "serial-gateway-ser2net@$n"
+    systemctl enable --quiet "usb-port-gateway-ser2net@$n"
+    systemctl restart "usb-port-gateway-ser2net@$n"
   done
 else
   # First run only: keep the packaged config and install the example.
@@ -108,64 +108,62 @@ else
     cp /etc/ser2net.yaml /etc/ser2net.yaml.orig 2>/dev/null || touch /etc/ser2net.yaml.orig
     cp "$REPO_DIR/ser2net/ser2net.yaml.example" /etc/ser2net.yaml
   fi
-  # Names from before the ports were detected.
-  sed -i -E 's#/dev/serial-gateway/port([1-4])#/dev/serial-gateway/tty-1-1.\1#' /etc/ser2net.yaml
   systemctl enable ser2net
   systemctl restart ser2net || true
 fi
 
 echo "== USBTMC bridge"
 # Starts only when a socket is in USBTMC mode (see the unit's condition).
-install -m 0755 "$REPO_DIR/usbtmc/usbtmc_bridge.py" /opt/serial-gateway/
-install -m 0644 "$REPO_DIR/systemd/serial-gateway-usbtmc.service" /etc/systemd/system/
+install -m 0755 "$REPO_DIR/usbtmc/usbtmc_bridge.py" /opt/usb-port-gateway/
+install -m 0644 "$REPO_DIR/systemd/usb-port-gateway-usbtmc.service" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable serial-gateway-usbtmc
-systemctl restart serial-gateway-usbtmc
+systemctl enable usb-port-gateway-usbtmc
+systemctl restart usb-port-gateway-usbtmc
 
 if [[ $ESPHOME -eq 1 ]]; then
   echo "== ESPHome program"
   # shellcheck source=/dev/null
-  . "$BUILD/serial-gateway.env"  # MAC and NETWORK, written by tools/build-esphome.sh
+  . "$BUILD/usb-port-gateway.env"  # MAC and NETWORK, written by tools/build-esphome.sh
   VERSION="$(sed -n 's/^#define ESPHOME_VERSION "\(.*\)"$/\1/p' "$BUILD/src/esphome/core/version.h")"
-  install -d /opt/serial-gateway
+  install -d /opt/usb-port-gateway
   # install replaces the file, so a running program is not in the way.
-  install -m 0755 "$PROGRAM" /opt/serial-gateway/program
-  echo "$VERSION" > /opt/serial-gateway/esphome-version
+  install -m 0755 "$PROGRAM" /opt/usb-port-gateway/program
+  echo "$VERSION" > /opt/usb-port-gateway/esphome-version
   sed -e "s/@NAME@/$HOSTNAME_NEW/" -e "s/@MAC@/$(tr -d : <<< "$MAC")/" -e "s/@NETWORK@/$NETWORK/" -e "s/@VERSION@/$VERSION/" \
-    "$REPO_DIR/avahi/serial-gateway.service" > /opt/serial-gateway/esphome-mdns.service
-  chmod 0644 /opt/serial-gateway/esphome-version /opt/serial-gateway/esphome-mdns.service
-  install -m 0644 "$REPO_DIR/systemd/serial-gateway.service" /etc/systemd/system/
+    "$REPO_DIR/avahi/usb-port-gateway.service" > /opt/usb-port-gateway/esphome-mdns.service
+  chmod 0644 /opt/usb-port-gateway/esphome-version /opt/usb-port-gateway/esphome-mdns.service
+  install -m 0644 "$REPO_DIR/systemd/usb-port-gateway-esphome.service" /etc/systemd/system/
   systemctl daemon-reload
-  systemctl enable serial-gateway
+  systemctl enable usb-port-gateway-esphome
   # Starts only when a socket is in ESPHome mode (see the unit's condition).
-  systemctl restart serial-gateway
+  systemctl restart usb-port-gateway-esphome
 fi
 
 if [[ $GUI -eq 1 ]]; then
   echo "== Web GUI"
   apt-get -o DPkg::Lock::Timeout=600 install -y python3-aiohttp
-  install -d /opt/serial-gateway/gui
-  install -m 0755 "$REPO_DIR/gui/serial_gateway_gui.py" /opt/serial-gateway/gui/
-  install -m 0644 "$REPO_DIR/gui/mcp_server.py" /opt/serial-gateway/gui/
+  install -d /opt/usb-port-gateway/gui
+  install -m 0755 "$REPO_DIR/gui/usb_port_gateway_gui.py" /opt/usb-port-gateway/gui/
+  install -m 0644 "$REPO_DIR/gui/mcp_server.py" /opt/usb-port-gateway/gui/
   # Pages, CSS, scripts and icons (in subfolders), replaced as a whole.
-  rm -rf /opt/serial-gateway/gui/static
-  cp -r "$REPO_DIR/gui/static" /opt/serial-gateway/gui/static
-  chown -R root:root /opt/serial-gateway/gui/static
-  find /opt/serial-gateway/gui/static -type d -exec chmod 0755 {} +
-  find /opt/serial-gateway/gui/static -type f -exec chmod 0644 {} +
+  rm -rf /opt/usb-port-gateway/gui/static
+  cp -r "$REPO_DIR/gui/static" /opt/usb-port-gateway/gui/static
+  chown -R root:root /opt/usb-port-gateway/gui/static
+  find /opt/usb-port-gateway/gui/static -type d -exec chmod 0755 {} +
+  find /opt/usb-port-gateway/gui/static -type f -exec chmod 0644 {} +
   # The GUI keeps its settings, account and password hash here.
-  install -d -m 0700 -o serialgw -g serialgw /etc/serial-gateway
+  install -d -m 0700 -o usbgw -g usbgw /etc/usb-port-gateway
   # ...and may restart ser2net, the ESPHome program and the USBTMC bridge, nothing else.
-  for unit in serial-gateway serial-gateway-usbtmc $(seq -f 'serial-gateway-ser2net@%g' "$MAX_SOCKETS"); do
-    echo "serialgw ALL=(root) NOPASSWD: /usr/bin/systemctl restart $unit"
-  done > /etc/sudoers.d/serial-gateway
-  chmod 0440 /etc/sudoers.d/serial-gateway
-  visudo -cf /etc/sudoers.d/serial-gateway
-  install -m 0644 "$REPO_DIR/systemd/serial-gateway-gui.service" /etc/systemd/system/
+  for unit in usb-port-gateway-esphome usb-port-gateway-usbtmc $(seq -f 'usb-port-gateway-ser2net@%g' "$MAX_SOCKETS"); do
+    echo "usbgw ALL=(root) NOPASSWD: /usr/bin/systemctl restart $unit"
+  done > /etc/sudoers.d/usb-port-gateway
+  chmod 0440 /etc/sudoers.d/usb-port-gateway
+  visudo -cf /etc/sudoers.d/usb-port-gateway
+  install -m 0644 "$REPO_DIR/systemd/usb-port-gateway-gui.service" /etc/systemd/system/
   systemctl daemon-reload
-  systemctl enable serial-gateway-gui
-  systemctl restart serial-gateway-gui
-  if grep -q password_hash /etc/serial-gateway/gui.json 2>/dev/null; then
+  systemctl enable usb-port-gateway-gui
+  systemctl restart usb-port-gateway-gui
+  if grep -q password_hash /etc/usb-port-gateway/gui.json 2>/dev/null; then
     echo "Web GUI: http://$(hostname).local/"
   else
     echo "Web GUI: open http://$(hostname).local/ and create the user name and password there."

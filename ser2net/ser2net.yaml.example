@@ -1,14 +1,14 @@
 %YAML 1.1
 ---
-# Fixed TCP port per USB socket on the hub HAT (ser2net 4.x YAML): socket N
-# is on port 300N. setup/install.sh --no-gui copies this to /etc/ser2net.yaml;
+# Fixed TCP port per USB port on the hub HAT (ser2net 4.x YAML): port N
+# is on TCP port 300N. setup/install.sh --no-gui copies this to /etc/ser2net.yaml;
 # edit it there and restart ser2net. With the web GUI it isn't used: the GUI
-# writes a config per socket in /var/lib/serial-gateway/ser2net/.
+# writes a config per port in /var/lib/usb-port-gateway/ser2net/.
 #
-# /dev/serial-gateway/tty-1-1.N comes from udev/90-serial-gateway.rules and
-# follows the USB port, so any device plugged into socket N is on these ports.
+# /dev/usb-port-gateway/tty-1-1.N comes from udev/90-usb-port-gateway.rules and
+# follows the USB port, so any device plugged into port N is on these TCP ports.
 # Behind a second hub the names are longer, such as tty-1-1.4.2.
-# ser2net only opens the device when a client connects. On an empty socket
+# ser2net only opens the device when a client connects. On an empty port
 # the client gets "Device open failure: Value or file not found" (ser2net's
 # fixed text for a missing device) and is disconnected.
 #
@@ -25,25 +25,25 @@
 #
 # RTS/CTS flow control: add ,rtscts after local in the connector.
 #
-# To tie a TCP port to one device instead of a socket, use its
+# To tie a TCP port to one device instead of a USB port, use its
 # /dev/serial/by-id/... path as the device.
 
 connection: &socket1
   accepter: tcp,3001
   options: {kickolduser: true, max-connections: 4}
-  connector: serialdev,/dev/serial-gateway/tty-1-1.1,9600n81,local
+  connector: serialdev,/dev/usb-port-gateway/tty-1-1.1,9600n81,local
 
 connection: &socket2
   accepter: tcp,3002
   options: {kickolduser: true, max-connections: 4}
-  connector: serialdev,/dev/serial-gateway/tty-1-1.2,9600n81,local
+  connector: serialdev,/dev/usb-port-gateway/tty-1-1.2,9600n81,local
 
 connection: &socket3
   accepter: tcp,3003
   options: {kickolduser: true, max-connections: 4}
-  connector: serialdev,/dev/serial-gateway/tty-1-1.3,9600n81,local
+  connector: serialdev,/dev/usb-port-gateway/tty-1-1.3,9600n81,local
 
 connection: &socket4
   accepter: tcp,3004
   options: {kickolduser: true, max-connections: 4}
-  connector: serialdev,/dev/serial-gateway/tty-1-1.4,9600n81,local
+  connector: serialdev,/dev/usb-port-gateway/tty-1-1.4,9600n81,local
