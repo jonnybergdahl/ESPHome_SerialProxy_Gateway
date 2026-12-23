@@ -1,13 +1,13 @@
 [Unit]
-Description=Serial gateway web GUI
+Description=USB port gateway web GUI
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=serialgw
-Group=serialgw
+User=usbgw
+Group=usbgw
 SupplementaryGroups=adm
-ExecStart=/usr/bin/python3 /opt/serial-gateway/gui/serial_gateway_gui.py --port 80
+ExecStart=/usr/bin/python3 /opt/usb-port-gateway/gui/usb_port_gateway_gui.py --port 80
 # Port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 Restart=always

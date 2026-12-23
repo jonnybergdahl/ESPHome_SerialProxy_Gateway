@@ -1,33 +1,33 @@
 # Runs the ESPHome program (serial proxies for Home Assistant). It runs only
-# while at least one socket is in ESPHome mode: the web GUI keeps a link
-# in /var/lib/serial-gateway/esphome/ for each such socket and restarts this
+# while at least one port is in ESPHome mode: the web GUI keeps a link
+# in /var/lib/usb-port-gateway/esphome/ for each such port and restarts this
 # unit when they change. With no links the condition below stops it from
 # starting, which is not an error.
 # While it runs, avahi advertises it so Home Assistant finds it.
 # Installed by setup/install.sh --esphome.
 
 [Unit]
-Description=ESPHome serial proxy gateway
+Description=USB port gateway ESPHome program
 After=network-online.target avahi-daemon.service
 Wants=network-online.target
-ConditionPathExistsGlob=/var/lib/serial-gateway/esphome/port*
+ConditionPathExistsGlob=/var/lib/usb-port-gateway/esphome/port*
 
 [Service]
 Type=simple
-User=serialgw
+User=usbgw
 Group=dialout
-WorkingDirectory=/opt/serial-gateway
-ExecStart=/opt/serial-gateway/program
+WorkingDirectory=/opt/usb-port-gateway
+ExecStart=/opt/usb-port-gateway/program
 # The + runs these as root: avahi only reads /etc/avahi/services. It reads a
 # file as soon as it appears there, so make it ready next to that folder and
 # move it in complete (install alone sets the mode too late: permission denied).
-ExecStartPost=+/usr/bin/install -m 0644 /opt/serial-gateway/esphome-mdns.service /etc/avahi/serial-gateway.service.new
-ExecStartPost=+/bin/mv -f /etc/avahi/serial-gateway.service.new /etc/avahi/services/serial-gateway.service
-ExecStopPost=+/bin/rm -f /etc/avahi/services/serial-gateway.service
+ExecStartPost=+/usr/bin/install -m 0644 /opt/usb-port-gateway/esphome-mdns.service /etc/avahi/usb-port-gateway.service.new
+ExecStartPost=+/bin/mv -f /etc/avahi/usb-port-gateway.service.new /etc/avahi/services/usb-port-gateway.service
+ExecStopPost=+/bin/rm -f /etc/avahi/services/usb-port-gateway.service
 # ESPHome host saves its preferences (the API key Home Assistant sets on
 # adoption) in $HOME/.esphome/prefs.
-Environment=HOME=/var/lib/serial-gateway
-StateDirectory=serial-gateway
+Environment=HOME=/var/lib/usb-port-gateway
+StateDirectory=usb-port-gateway
 Restart=always
 RestartSec=5
 

@@ -2,8 +2,8 @@
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
 <!--
   Template: setup/install.sh fills in @NAME@, @MAC@, @NETWORK@ and @VERSION@ and
-  saves it as /opt/serial-gateway/esphome-mdns.service; the serial-gateway
-  systemd unit puts it in /etc/avahi/services/ while the ESPHome program runs.
+  saves it as /opt/usb-port-gateway/esphome-mdns.service; the
+  usb-port-gateway-esphome systemd unit puts it in /etc/avahi/services/ while the ESPHome program runs.
 
   Advertises the ESPHome host build over mDNS so Home Assistant discovers it;
   the host build announces nothing by itself.
@@ -23,7 +23,7 @@
   <service>
     <type>_esphomelib._tcp</type>
     <port>6053</port>
-    <txt-record>friendly_name=Serial Gateway @NAME@</txt-record>
+    <txt-record>friendly_name=USB Port Gateway @NAME@</txt-record>
     <txt-record>mac=@MAC@</txt-record>
     <txt-record>platform=host</txt-record>
     <txt-record>network=@NETWORK@</txt-record>
