@@ -128,6 +128,7 @@ Wi-Fi can be turned off with `--ethernet` and a reboot. Ethernet is then the onl
 | `udev/serial-raw.py` | Turns off echo on a new serial port right after opening it; run by the udev rules |
 | `patches/host-uart-load-settings.patch`, `tools/prepare-components.sh` | Patched ESPHome `uart` + `serial_proxy`, so on host client baud changes work and clients see the USB device behind each port (see below) |
 | `tools/serial-echo/` | Test firmware for an ESP32-S3 with native USB: echoes lines and reports the baud rate and DTR/RTS the host sets |
+| `tools/serial-echo-uart/` | Test firmware for an ordinary ESP32 board with a USB serial chip: echoes lines, and `baud 57600` changes its speed |
 
 ## Web GUI
 
@@ -152,6 +153,23 @@ Until the account is created, anyone who can reach the gateway can create it, so
 It runs as the `serialgw` user (group `dialout`, `adm` for the journal), binds port 80 through `CAP_NET_BIND_SERVICE`, and keeps its settings, user name, password hash (scrypt) and session secret in `/etc/serial-gateway/gui.json`. Sessions are an HMAC-signed cookie valid for 12 hours. A sudoers rule lets it restart the sockets' ser2net services (`serial-gateway-ser2net@N`), the ESPHome program (`serial-gateway`) and the USBTMC bridge (`serial-gateway-usbtmc`) and nothing else. Its settings win: at start it rewrites the sockets' ser2net configs if they differ. It is plain HTTP, meant for a trusted LAN. With `--overlayfs` (read-only root), saved settings are lost at reboot.
 
 Files in `gui/static/`: `index.html` and `login.html`, the template's `css/theme.css`, `css/app.css`, `js/app.js` and `js/theme.js` unchanged, and the gateway's own `css/gui.css`, `js/gui.js` and `assets/app-icon.svg`. `vendor/xterm/` holds xterm.js 6.0.0 and its fit add-on 0.11.0, unmodified from npm (MIT, licenses included), so the terminal works without internet access.
+
+## Flashing an ESP32 through the gateway
+
+An ESP32 board with a USB serial chip and the usual auto-reset circuit can be flashed while it's plugged into the gateway:
+
+1. Put the port in raw TCP mode at 115200 8N1.
+2. Connect the GUI's terminal to the port and select **Bootloader**. It should show "waiting for download". Leave the terminal connected, so that the port stays open.
+3. Flash with esptool, without its own reset:
+
+   ```sh
+   esptool --port socket://serial2.local:3001 --chip esp32 --before no-reset --after no-reset \
+     write-flash 0x1000 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 app.bin
+   ```
+
+4. In the terminal, turn RTS on and off again to start the new firmware.
+
+esptool's own reset didn't work over RFC 2217 (`Wrong boot mode detected`), so the gateway has to start the bootloader. Raw TCP has a fixed speed, so leave out `--baud`. The files and addresses above are what `arduino-cli compile --output-dir` makes for an ESP32; `boot_app0.bin` comes with the Arduino core.
 
 ## MCP server
 
@@ -241,9 +259,11 @@ Claude Code connected to the PoE box, with the TinyS3 echo device in socket 3 on
 | Send | Text and hex bytes come back from the device, and **until** stops at the text |
 | Settings | Changed to 57600 and back; the device reports each speed |
 | RTS and DTR | The device reports RTS off and on. With DTR off it reports nothing, probably because its USB serial port doesn't send without DTR |
+| Bootloader | An ESP32 with a CP2104 says "waiting for download", and turning DTR and RTS off starts its firmware again. In raw TCP mode; in RFC 2217 mode the first version was too early for ser2net, and the fix is only tested on the Mac |
+| Flashing that ESP32 with esptool | 282 KB written and verified in 17 s at 115200, with the bootloader started through MCP |
 | Empty port | Refused with "Nothing is plugged into port 2." |
 | Protocol, on a Mac with stand-in devices | MCP 2026-07-28 and the older handshake, wrong and replaced keys, requests from web pages, a port with four clients, and a port that is only reachable from the web terminal |
-| Not tested | The bootloader tool on a board, USBTMC and RFC 2217 ports through MCP |
+| Not tested | USBTMC ports through MCP |
 
 ### ESPHome program on macOS
 

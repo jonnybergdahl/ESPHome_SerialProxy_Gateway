@@ -285,7 +285,17 @@ class Mcp:
             return await conn.listen(seconds, "", "text")
 
     async def line_command(self, port, command, on):
-        await self.gw.terminal_command(port, self.settings(port), json.dumps({"command": command, "on": on}))
+        message = json.dumps({"command": command, "on": on})
+        end = time.monotonic() + 3
+        while True:
+            try:
+                return await self.gw.terminal_command(port, self.settings(port), message)
+            except self.gw.LineError as e:
+                # ser2net opens the device a moment after it accepts the connection, and on
+                # RFC 2217 ports only after the telnet negotiation.
+                if "not currently connected" not in str(e) or time.monotonic() > end:
+                    raise
+            await asyncio.sleep(0.1)
 
     async def change_port_settings(self, port, mode=None, baud=None, format=None, flow=None):
         self.settings(port)
@@ -341,50 +351,66 @@ class Mcp:
                 reader, writer = await self.gw.open_port(tcp_port)
             except (OSError, asyncio.TimeoutError) as e:
                 raise ToolError(f"Could not connect to port {port}: {e or type(e).__name__}")
+        conn = Connection(reader, writer, self.gw.Telnet() if mode == "rfc2217" else None)
         try:
-            yield Connection(reader, writer, self.gw.Telnet() if mode == "rfc2217" else None)
+            yield conn
         except OSError as e:
             raise ToolError(f"The connection to port {port} broke: {e}")
         finally:
+            conn.receiving.cancel()
             writer.close()
 
 
 class Connection:
+    """Receives from the start, so telnet gets its answers and nothing is missed while sending."""
+
     def __init__(self, reader, writer, telnet):
         self.reader, self.writer, self.telnet = reader, writer, telnet
+        self.data = bytearray()
+        self.text = ""
+        self.news = asyncio.Event()
+        self.receiving = asyncio.create_task(self.receive())
+
+    async def receive(self):
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        try:
+            while len(self.data) < MAX_OUTPUT and (chunk := await self.reader.read(4096)):
+                if self.telnet:
+                    chunk, reply = self.telnet.feed(chunk)
+                    self.writer.write(reply)
+                self.data += chunk
+                self.text += decoder.decode(chunk)
+                self.news.set()
+        except OSError:
+            pass  # the same as closed
+        finally:
+            self.news.set()
 
     async def send(self, data):
         self.writer.write(self.telnet.escape(data) if self.telnet else data)
         await self.writer.drain()
 
     async def listen(self, seconds, until, format):
-        """Collect what arrives until the time is up, `until` shows up or the port closes."""
-        data = bytearray()
-        decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        text = ""
+        """Wait until the time is up, `until` shows up or the port closes. Returns all that came in."""
         end = time.monotonic() + seconds
-        stopped = "time"
-        while len(data) < MAX_OUTPUT and (left := end - time.monotonic()) > 0:
-            try:
-                chunk = await asyncio.wait_for(self.reader.read(4096), left)
-            except asyncio.TimeoutError:
-                break
-            if not chunk:
-                stopped = "the port closed the connection"
-                break
-            if self.telnet:
-                chunk, reply = self.telnet.feed(chunk)
-                self.writer.write(reply)
-            data += chunk
-            text += decoder.decode(chunk)
-            if until and until in clean(text):
+        while True:
+            self.news.clear()
+            if until and until in clean(self.text):
                 stopped = "found the text"
-                break
-        else:
-            if len(data) >= MAX_OUTPUT:
+            elif len(self.data) >= MAX_OUTPUT:
                 stopped = "too much output for one call"
-        return {"output": data.hex(" ") if format == "hex" else clean(text),
-                "bytes": len(data), "stopped_by": stopped}
+            elif self.receiving.done():
+                stopped = "the port closed the connection"
+            else:
+                try:
+                    await asyncio.wait_for(self.news.wait(), max(end - time.monotonic(), 0))
+                    # After the last chunk, let receive() finish before looking at it.
+                    await asyncio.sleep(0)
+                    continue
+                except asyncio.TimeoutError:
+                    stopped = "time"
+            return {"output": self.data.hex(" ") if format == "hex" else clean(self.text),
+                    "bytes": len(self.data), "stopped_by": stopped}
 
 
 def clean(text):
