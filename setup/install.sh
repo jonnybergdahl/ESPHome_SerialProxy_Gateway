@@ -146,6 +146,7 @@ if [[ $GUI -eq 1 ]]; then
   apt-get -o DPkg::Lock::Timeout=600 install -y python3-aiohttp
   install -d /opt/serial-gateway/gui
   install -m 0755 "$REPO_DIR/gui/serial_gateway_gui.py" /opt/serial-gateway/gui/
+  install -m 0644 "$REPO_DIR/gui/mcp_server.py" /opt/serial-gateway/gui/
   # Pages, CSS, scripts and icons (in subfolders), replaced as a whole.
   rm -rf /opt/serial-gateway/gui/static
   cp -r "$REPO_DIR/gui/static" /opt/serial-gateway/gui/static

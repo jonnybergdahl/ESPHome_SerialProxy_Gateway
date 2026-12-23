@@ -673,6 +673,7 @@
         (i.esphome_state === "active" ? "" : row("", "Runs while a port is in ESPHome mode."))
       : row("State", "Not installed") + row("", "Install with <code>setup/install.sh --esphome</code>.");
     loadLog();
+    showMcp(await (await api("/api/mcp")).json());
   }
 
   async function loadLog() {
@@ -702,6 +703,50 @@
       await loadSystem();
     }
     setStatus(out, j.ok ? `${status.sockets.length} port${status.sockets.length > 1 ? "s" : ""}.` : j.error, !j.ok);
+  });
+
+  // ---------- System: MCP server ----------
+
+  const MCP_HINTS = {
+    off: "No AI client can connect.",
+    read: "Clients can see the ports, settings and logs, and listen to what the devices send. They can't send anything.",
+    full: "Clients can also send to the devices, use RTS, DTR and the bootloader, and change the mode and serial settings of a port.",
+  };
+  let mcpKey = ""; // only known right after it was made
+
+  function showMcp(j) {
+    if (j.key) mcpKey = j.key;
+    const name = /^[a-z]/i.test(location.hostname) ? location.hostname.split(".")[0] : "serial-gateway";
+    $("[data-mcp-access]").value = j.access;
+    $("[data-mcp-hint]").textContent = MCP_HINTS[j.access];
+    $("[data-mcp-setup]").hidden = j.access === "off";
+    $("[data-mcp-command]").value =
+      `claude mcp add --transport http ${name} ${location.origin}/mcp --header "Authorization: Bearer ${mcpKey || "<key>"}"`;
+    $("[data-mcp-copy]").disabled = !mcpKey;
+    $("[data-mcp-key-hint]").textContent = mcpKey
+      ? "Copy it now. The key isn't shown again after you leave or reload the page."
+      : "The key was only shown when it was made. If you don't have it, make a new one.";
+  }
+
+  async function saveMcp(change, done) {
+    const out = $("[data-mcp-status]");
+    setStatus(out, "Saving…");
+    const j = await (await postJson("/api/mcp", change)).json().catch(() => ({ error: "The gateway doesn't answer." }));
+    showMcp(j.ok ? j : await (await api("/api/mcp")).json());
+    setStatus(out, j.ok ? done : j.error, !j.ok);
+  }
+
+  $("[data-mcp-access]").addEventListener("change", (e) => saveMcp({ access: e.target.value }, "Saved."));
+  $("[data-mcp-new-key]").addEventListener("click", () => {
+    if (confirm("Make a new key? Clients that use the old one can't connect until you give them the new key.")) {
+      saveMcp({ new_key: true }, "New key made. The old one no longer works.");
+    }
+  });
+  $("[data-mcp-copy]").addEventListener("click", () => {
+    // navigator.clipboard needs HTTPS, which the gateway doesn't have.
+    $("[data-mcp-command]").select();
+    const ok = document.execCommand("copy");
+    setStatus($("[data-mcp-status]"), ok ? "Copied." : "Couldn't copy. Select the text and copy it yourself.", !ok);
   });
 
   $("[data-log-refresh]").addEventListener("click", loadLog);

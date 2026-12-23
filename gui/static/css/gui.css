@@ -357,3 +357,36 @@ pre {
 .form-status.is-error {
   color: var(--color-error);
 }
+
+/* ---------- Top bar without the template's search ---------- */
+
+.topbar {
+  grid-template-columns: 1fr max-content;
+}
+
+/* ---------- MCP server ---------- */
+
+.mcp-card {
+  margin-top: var(--space-4);
+}
+
+.mcp-card .field,
+.mcp-card .form-actions,
+.mcp-card .form-status {
+  margin-top: var(--space-4);
+}
+
+.mcp-card .form-status:empty {
+  display: none;
+}
+
+.mcp-card .select {
+  max-width: 240px;
+}
+
+.mcp-card .mcp-command {
+  min-height: 0;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  word-break: break-all;
+}

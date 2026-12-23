@@ -22,7 +22,8 @@ drops out. Each socket is in one mode:
   sockets). Its RTS, DTR and Bootloader buttons go through ser2net's admin
   interface, which only listens on this box.
 - System: host name, addresses, Wi-Fi signal, uptime, service logs, and
-  detecting the ports again after another hub is connected.
+  detecting the ports again after another hub is connected. Also the access
+  level and key of the MCP server (mcp_server.py).
 
 - Account: one user name and password, created in the browser on first
   start; the password can be changed on the Account page.
@@ -47,6 +48,8 @@ import time
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
+
+import mcp_server
 
 ROOT_PORT = "1-1"  # where the hub (or a single device) is, in kernel names
 DEFAULT_SOCKETS = ["1-1.1", "1-1.2", "1-1.3", "1-1.4"]  # until a hub is found
@@ -427,7 +430,8 @@ def valid_session(cfg, token):
         return False
 
 
-PUBLIC = {"/login", "/api/login", "/api/auth-state", "/api/setup"}
+PUBLIC = {"/login", "/api/login", "/api/auth-state", "/api/setup",
+          mcp_server.PATH}  # MCP clients send a key instead
 MIN_PASSWORD = 8
 USERNAME_MAX = 64
 
@@ -452,6 +456,8 @@ async def auth_mw(request, handler):
     if (request.path in PUBLIC or request.path.startswith("/static/")
             or valid_session(cfg, request.cookies.get("sg_session", ""))):
         return await handler(request)
+    if request.path.startswith("/.well-known/"):
+        raise web.HTTPNotFound()  # MCP clients look here for another way to sign in
     if request.path.startswith("/api/") or request.path.startswith("/ws/"):
         raise web.HTTPUnauthorized(text="login required")
     return redirect("/login")
@@ -562,8 +568,7 @@ async def index(request):
     return web.FileResponse(STATIC_DIR / "index.html")
 
 
-async def api_status(request):
-    cfg = request.app["cfg"]
+def socket_status(cfg):
     clients = tcp_clients(cfg)
     result = []
     for n in sockets(cfg):
@@ -580,7 +585,11 @@ async def api_status(request):
             # ESPHome: the API clients of the whole program, not of this socket.
             "clients": clients.get(port, []),
         })
-    return web.json_response({"sockets": result, "baud_rates": BAUD_RATES,
+    return result
+
+
+async def api_status(request):
+    return web.json_response({"sockets": socket_status(request.app["cfg"]), "baud_rates": BAUD_RATES,
                               "esphome_installed": esphome_installed(),
                               # Set when a hub with other ports is connected.
                               "new_ports": request.app["hub"]["new_ports"]})
@@ -593,11 +602,15 @@ async def api_system(request):
 LOG_UNITS = {"ser2net": SER2NET_UNIT.format("*"), "esphome": ESPHOME_UNIT, "usbtmc": USBTMC_UNIT}
 
 
+async def read_log(name):
+    return await run("journalctl", "-u", LOG_UNITS[name], "-n", "100", "--no-pager", "-o", "short-iso")
+
+
 async def api_log(request):
-    unit = LOG_UNITS.get(request.query.get("unit", "ser2net"))
-    if not unit:
+    name = request.query.get("unit", "ser2net")
+    if name not in LOG_UNITS:
         raise web.HTTPBadRequest(text="unknown log")
-    rc, out = await run("journalctl", "-u", unit, "-n", "100", "--no-pager", "-o", "short-iso")
+    rc, out = await read_log(name)
     return web.json_response({"ok": rc == 0, "log": out})
 
 
@@ -959,6 +972,7 @@ def make_app():
     app.router.add_post("/api/terminal/{n}", api_terminal)
     app.router.add_post("/api/detect", api_detect)
     app.router.add_get(r"/ws/terminal/{n:\d+}", ws_terminal)
+    mcp_server.setup(app, sys.modules[__name__])
     app.router.add_static("/static", STATIC_DIR)
     return app
 
@@ -975,6 +989,7 @@ def main():
         cfg = load_config()
         cfg.pop("username", None)
         cfg.pop("password_hash", None)
+        cfg.pop("mcp", None)  # off, and its key no longer works
         cfg["secret"] = secrets.token_hex(32)  # sign out existing sessions
         save_config(cfg)
         print("Account removed. Restart the GUI (systemctl restart serial-gateway-gui), "

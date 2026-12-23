@@ -19,7 +19,6 @@
   <!-- The server only serves this page with a valid session, so it is always signed in. -->
   <script src="/static/js/theme.js"></script>
   <script src="/static/js/app.js" defer></script>
-  <script src="/static/js/search.js" defer></script>
   <script src="/static/vendor/xterm/xterm.js" defer></script>
   <script src="/static/vendor/xterm/addon-fit.js" defer></script>
   <script src="/static/js/gui.js" defer></script>
@@ -27,7 +26,7 @@
 <body>
   <div class="app">
 
-    <!-- ===== Top bar: app icon + name left, search centre, action icons right ===== -->
+    <!-- ===== Top bar: app icon + name left, action icons right ===== -->
     <header class="topbar">
       <div class="topbar-start">
         <button class="icon-button menu-toggle" type="button" data-menu-toggle aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
@@ -39,23 +38,7 @@
         </a>
       </div>
 
-      <div class="search" data-search>
-        <div class="search-field">
-          <span class="icon">search</span>
-          <input type="search" placeholder="Search" aria-label="Search" autocomplete="off"
-                 role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list" data-search-input>
-          <kbd class="search-shortcut" data-search-shortcut>Ctrl K</kbd>
-          <button class="icon-button search-close" type="button" aria-label="Close search" data-search-close>
-            <span class="icon">close</span>
-          </button>
-        </div>
-        <ul class="search-results" id="search-results" role="listbox" aria-label="Search results" hidden data-search-results></ul>
-      </div>
-
       <div class="topbar-actions">
-        <button class="icon-button search-open" type="button" aria-label="Search" title="Search" data-search-open>
-          <span class="icon">search</span>
-        </button>
         <button class="icon-button" type="button" data-theme-toggle aria-label="Theme: system" title="Theme: system">
           <span class="icon">brightness_auto</span>
         </button>
@@ -182,6 +165,31 @@
             <header class="card-header"><span class="icon">monitoring</span><h2>USBTMC bridge</h2></header>
             <dl class="details" data-usbtmc-info></dl>
           </div>
+        </div>
+        <div class="card mcp-card">
+          <header class="card-header"><span class="icon">smart_toy</span><h2>MCP server</h2></header>
+          <p class="muted">Lets AI clients such as Claude Code use the ports.</p>
+          <label class="field">
+            <span>Access</span>
+            <span class="select"><select data-mcp-access>
+              <option value="off">Off</option>
+              <option value="read">Read-only</option>
+              <option value="full">Full control</option>
+            </select></span>
+            <small class="field-hint" data-mcp-hint></small>
+          </label>
+          <div data-mcp-setup hidden>
+            <label class="field">
+              <span>Command that adds it to Claude Code</span>
+              <textarea class="mcp-command" rows="2" readonly spellcheck="false" data-mcp-command></textarea>
+              <small class="field-hint" data-mcp-key-hint></small>
+            </label>
+            <div class="form-actions">
+              <button class="button secondary" type="button" data-mcp-copy><span class="icon">content_copy</span>Copy</button>
+              <button class="button secondary" type="button" data-mcp-new-key><span class="icon">key</span>New key</button>
+            </div>
+          </div>
+          <p class="form-status" role="status" data-mcp-status></p>
         </div>
         <div class="card log-card">
           <header class="card-header"><span class="icon">receipt_long</span><h2>Log</h2>

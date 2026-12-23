@@ -114,7 +114,7 @@ Wi-Fi can be turned off with `--ethernet` and a reboot. Ethernet is then the onl
 |---|---|
 | `setup/install.sh` | Sets up stock Raspberry Pi OS Lite (32-bit on a Zero W): Bluetooth off, ser2net, the web GUI (unless `--no-gui`), the ESPHome program (`--esphome`), optional read-only root |
 | `ser2net/ser2net.yaml.example` | ser2net config for use without the web GUI (`--no-gui`): sockets 1–4 on raw TCP 3001–3004, up to 4 clients each |
-| `gui/` | Web GUI: `serial_gateway_gui.py` (aiohttp) and `static/` (pages in the Web_Bergdahl_Template look) |
+| `gui/` | Web GUI: `serial_gateway_gui.py` (aiohttp), its MCP server `mcp_server.py`, and `static/` (pages in the Web_Bergdahl_Template look) |
 | `systemd/serial-gateway-gui.service` | Web GUI service unit (user `serialgw`, port 80) |
 | `esphome/serial-gateway.yaml` | ESPHome host config |
 | `tools/build-esphome.sh` | Builds the ESPHome program on the Pi, for its host name and MAC |
@@ -131,7 +131,7 @@ Wi-Fi can be turned off with `--ethernet` and a reboot. Ethernet is then the onl
 
 ## Web GUI
 
-`setup/install.sh` installs a web GUI at `http://<host>/`. It uses the look of [Web_Bergdahl_Template](https://github.com/jonnybergdahl/Web_Bergdahl_Template): top bar with search, left menu, light and dark themes, Material Symbols icons (loaded from Google Fonts, so the browser needs internet access for the icons).
+`setup/install.sh` installs a web GUI at `http://<host>/`. It uses the look of [Web_Bergdahl_Template](https://github.com/jonnybergdahl/Web_Bergdahl_Template): top bar, left menu, light and dark themes, Material Symbols icons (loaded from Google Fonts, so the browser needs internet access for the icons).
 
 On first start it asks for a user name and password (at least 8 characters) and creates the account; after that it asks for them to sign in. Change the password on the **Account** page (account menu, top right). Forgot it? Remove the account, and the next visit creates a new one (port settings are kept):
 
@@ -146,12 +146,39 @@ Until the account is created, anyone who can reach the gateway can create it, so
 |---|---|
 | Status | One card per socket: the device (product, tty, driver, USB ID, serial number), its mode, address or port, and connected clients. Refreshes every 3 seconds |
 | Ports | A tab per socket, which the GUI calls a port: Port 1 is socket 1. At the top the settings, which can be collapsed: mode, baud rate, format (such as 8N1), RTS/CTS flow control, and whether it is reachable from the **Network** or only from the **Web terminal**, so a console can only be used from this page after signing in. **Connect** opens the terminal, and saves changed settings first (in ESPHome mode, which has no terminal, the button is **Save**). Saving disconnects that port's clients only, except that ports in ESPHome mode share one program, and those in USBTMC mode one bridge. Below them a terminal ([xterm.js](https://xtermjs.org)) on a raw TCP, RFC 2217 or USBTMC port, as one more client. It stays connected while you look at another port. Every key goes straight to the device, so logins, Tab, arrow keys, Ctrl+C and full-screen programs work, for example on the serial console of a firewall or server. **Whole lines** sends one line at a time instead; USBTMC ports always use it. Enter sends CR, LF or CR+LF, the screen fits the page or is 80 × 24, and there is a hex view; these are saved per port. **RTS** and **DTR** switch the two control lines, and **Bootloader** runs the reset sequence that puts an ESP32 or ESP8266 board with the usual auto-reset circuit in download mode. Turning **RTS** on and off again then restarts it normally. Hold the mouse over a setting for help |
-| System | Host name, addresses, Wi-Fi signal, uptime, load, memory, CPU temperature, state of ser2net, the ESPHome program and the USBTMC bridge, their logs, and **Detect ports** |
+| System | Host name, addresses, Wi-Fi signal, uptime, load, memory, CPU temperature, state of ser2net, the ESPHome program and the USBTMC bridge, their logs, **Detect ports**, and the access level and key of the [MCP server](#mcp-server) |
 | Account | The user name, and changing the password (signs out other browsers) |
 
 It runs as the `serialgw` user (group `dialout`, `adm` for the journal), binds port 80 through `CAP_NET_BIND_SERVICE`, and keeps its settings, user name, password hash (scrypt) and session secret in `/etc/serial-gateway/gui.json`. Sessions are an HMAC-signed cookie valid for 12 hours. A sudoers rule lets it restart the sockets' ser2net services (`serial-gateway-ser2net@N`), the ESPHome program (`serial-gateway`) and the USBTMC bridge (`serial-gateway-usbtmc`) and nothing else. Its settings win: at start it rewrites the sockets' ser2net configs if they differ. It is plain HTTP, meant for a trusted LAN. With `--overlayfs` (read-only root), saved settings are lost at reboot.
 
-Files in `gui/static/`: `index.html` and `login.html`, the template's `css/theme.css`, `css/app.css`, `js/app.js`, `js/search.js` and `js/theme.js` unchanged, and the gateway's own `css/gui.css`, `js/gui.js` and `assets/app-icon.svg`. `vendor/xterm/` holds xterm.js 6.0.0 and its fit add-on 0.11.0, unmodified from npm (MIT, licenses included), so the terminal works without internet access.
+Files in `gui/static/`: `index.html` and `login.html`, the template's `css/theme.css`, `css/app.css`, `js/app.js` and `js/theme.js` unchanged, and the gateway's own `css/gui.css`, `js/gui.js` and `assets/app-icon.svg`. `vendor/xterm/` holds xterm.js 6.0.0 and its fit add-on 0.11.0, unmodified from npm (MIT, licenses included), so the terminal works without internet access.
+
+## MCP server
+
+The web GUI has an MCP server at `http://<host>/mcp`, so AI clients such as Claude Code can use the ports. It is off until you turn it on under **System** > **MCP server**:
+
+| Access | What a client can do |
+|---|---|
+| Off | Nothing |
+| Read-only | See the ports with their devices, settings and clients, the system info and the service logs, and listen to a port for up to 60 seconds |
+| Full control | Also send text or bytes, set RTS and DTR, start the bootloader, and change a port's mode, baud rate, format and flow control |
+
+The level applies to all ports, and a change takes effect right away. Turning it on makes a key, and the card shows the command that adds the server to Claude Code:
+
+```sh
+claude mcp add --transport http serial2 http://serial2.local/mcp --header "Authorization: Bearer <key>"
+```
+
+The key is only shown when it is made; the gateway keeps a hash of it. **New key** replaces it. Removing the account with `--reset-account` also turns the server off and removes the key.
+
+- **Not through MCP:** the account, the key, the access level, detecting ports, and **Reachable from**. A port that is only reachable from the web terminal can't be put in ESPHome or USBTMC mode either, because that would open it to the network. MCP clients can use such a port.
+- **Full control and consoles:** a client can type into whatever is logged in on a console. Use **Read-only** on a gateway with consoles, unless you want that.
+- **Clients:** a tool call is one more client on the port while it runs. If the port already has four, it refuses rather than disconnect the oldest.
+- **Listening:** nothing is recorded, so a client only sees what arrives while it listens. If nobody else is connected, listening opens the serial port, which restarts some boards.
+- **ESPHome ports** can be listed and switched to another mode, but not read or written.
+- **Encryption:** there is none, so the key can be read on the network, like the GUI's password. Use it only on a network you trust.
+
+It speaks MCP 2026-07-28 and the older versions from 2025-03-26, over Streamable HTTP. Requests from web pages (with an `Origin` header) are refused. Each full control call is written to the GUI's journal, without what was sent: `journalctl -u serial-gateway-gui`.
 
 ## Tested so far
 
