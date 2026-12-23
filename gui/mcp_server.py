@@ -353,6 +353,7 @@ class Mcp:
                 raise ToolError(f"Could not connect to port {port}: {e or type(e).__name__}")
         conn = Connection(reader, writer, self.gw.Telnet() if mode == "rfc2217" else None)
         try:
+            await conn.negotiated()
             yield conn
         except OSError as e:
             raise ToolError(f"The connection to port {port} broke: {e}")
@@ -385,6 +386,14 @@ class Connection:
             pass  # the same as closed
         finally:
             self.news.set()
+
+    async def negotiated(self):
+        """RFC 2217: ser2net drops what it gets before the telnet negotiation is done."""
+        end = time.monotonic() + 2
+        while self.telnet and not self.telnet.answered and not self.receiving.done() and time.monotonic() < end:
+            await asyncio.sleep(0.02)
+        if self.telnet:
+            await asyncio.sleep(0.2)  # for ser2net to handle the answers
 
     async def send(self, data):
         self.writer.write(self.telnet.escape(data) if self.telnet else data)

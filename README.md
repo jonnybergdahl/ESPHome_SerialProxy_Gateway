@@ -259,7 +259,8 @@ Claude Code connected to the PoE box, with the TinyS3 echo device in socket 3 on
 | Send | Text and hex bytes come back from the device, and **until** stops at the text |
 | Settings | Changed to 57600 and back; the device reports each speed |
 | RTS and DTR | The device reports RTS off and on. With DTR off it reports nothing, probably because its USB serial port doesn't send without DTR |
-| Bootloader | An ESP32 with a CP2104 says "waiting for download", and turning DTR and RTS off starts its firmware again. In raw TCP mode; in RFC 2217 mode the first version was too early for ser2net, and the fix is only tested on the Mac |
+| Bootloader | An ESP32 with a CP2104 says "waiting for download", and turning DTR and RTS off starts its firmware again, in raw TCP and RFC 2217 mode |
+| RFC 2217 | 20 of 20 texts sent right after connecting are echoed by the ESP32. ser2net drops what it gets before the telnet negotiation is done, so the server waits for that |
 | Flashing that ESP32 with esptool | 282 KB written and verified in 17 s at 115200, with the bootloader started through MCP |
 | Empty port | Refused with "Nothing is plugged into port 2." |
 | Protocol, on a Mac with stand-in devices | MCP 2026-07-28 and the older handshake, wrong and replaced keys, requests from web pages, a port with four clients, and a port that is only reachable from the web terminal |
