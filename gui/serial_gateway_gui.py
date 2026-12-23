@@ -10,7 +10,8 @@ drops out. Each socket is in one mode:
   usbtmc   USBTMC bridge, raw SCPI on TCP port 3000+N, for test instruments
 
 - Status: what is plugged into each socket, its mode, port and clients.
-- Sockets: per socket its settings and a browser terminal.
+- Ports: a tab per socket with its settings and a browser terminal. (The pages
+  say port where this file says socket.)
   Saving the connection settings writes the config of the socket's own ser2net
   (raw and RFC 2217), the links in /var/lib/serial-gateway/esphome/ that the
   ESPHome program opens and the USBTMC bridge's config, then restarts whichever
@@ -626,7 +627,7 @@ async def apply_settings(cfg):
             await restart_unit(USBTMC_UNIT, "the USBTMC bridge")
         # ser2net before ESPHome: a socket moving to ESPHome must be let go before ESPHome opens it.
         for n in write_ser2net(cfg):
-            await restart_unit(SER2NET_UNIT.format(n), f"socket {n}")
+            await restart_unit(SER2NET_UNIT.format(n), f"port {n}")
         if sync_esphome_links(cfg) and esphome_installed():
             await restart_unit(ESPHOME_UNIT, "ESPHome")
     except OSError as e:
@@ -648,7 +649,7 @@ async def api_settings(request):
     try:
         new = {n: validate_port(p) for n, p in (await read_json(request))["ports"].items()}
         if not new.keys() <= cfg["ports"].keys():
-            raise ValueError("no such socket")
+            raise ValueError("no such port")
     except (KeyError, ValueError, TypeError, AttributeError) as e:
         return web.json_response({"ok": False, "error": f"Invalid settings: {e}"}, status=400)
     async with request.app["settings_lock"]:
@@ -789,7 +790,7 @@ async def terminal_command(n, settings, text):
     if settings["mode"] == "usbtmc":
         raise LineError("USBTMC instruments have no RTS and DTR")
     if command != "dtr" and settings["flow"] == "rtscts":
-        raise LineError("RTS is used for flow control on this socket")
+        raise LineError("RTS is used for flow control on this port")
     if command == "bootloader":
         await set_lines(n, BOOTLOADER)
         return {"command": command, "lines": {"dtr": False, "rts": False}}
@@ -818,7 +819,7 @@ async def ws_terminal(request):
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
     if mode == "esphome":
-        await ws.send_str(json.dumps({"error": f"Socket {n} is in ESPHome mode; use it from Home Assistant"}))
+        await ws.send_str(json.dumps({"error": f"Port {n} is in ESPHome mode; use it from Home Assistant"}))
         await ws.close()
         return ws
     port = PORT_BASE + n

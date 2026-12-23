@@ -77,7 +77,7 @@
     <nav class="sidebar" id="sidebar" aria-label="Main">
       <ul class="nav">
         <li><a class="nav-link" href="#status"><span class="icon">usb</span>Status</a></li>
-        <li><a class="nav-link" href="#sockets"><span class="icon">terminal</span>Sockets</a></li>
+        <li><a class="nav-link" href="#ports"><span class="icon">terminal</span>Ports</a></li>
         <li class="nav-section">Gateway</li>
         <li><a class="nav-link" href="#system"><span class="icon">memory</span>System</a></li>
       </ul>
@@ -89,75 +89,74 @@
       <section class="page" data-page="status">
         <header class="page-header">
           <h1>Status</h1>
-          <p>The USB sockets, their TCP ports and who is connected. Refreshes every 3 seconds.</p>
+          <p>The USB ports, their network addresses and who is connected. Refreshes every 3 seconds.</p>
         </header>
         <p class="notice" data-new-ports hidden></p>
         <div class="grid" data-sockets></div>
-        <p class="muted page-note">Raw TCP carries bytes at the fixed settings from Sockets. RFC 2217 lets the client set baud rate, framing and DTR/RTS. ESPHome sockets are used from Home Assistant. USBTMC is for test instruments such as oscilloscopes: clients send SCPI commands and get the replies.</p>
+        <p class="muted page-note">Raw TCP carries bytes at the fixed settings from Ports. RFC 2217 lets the client set baud rate, framing and DTR/RTS. ESPHome ports are used from Home Assistant. USBTMC is for test instruments such as oscilloscopes: clients send SCPI commands and get the replies.</p>
       </section>
 
-      <section class="page" data-page="sockets" hidden>
-        <header class="page-header">
-          <h1>Sockets</h1>
-          <p>Pick a socket to change its settings or use its terminal.</p>
-        </header>
+      <section class="page" data-page="ports" hidden>
+        <h1 class="visually-hidden">Ports</h1>
         <p class="notice" data-new-ports hidden></p>
-        <div class="socket-tabs" data-socket-tabs></div>
+        <div class="tabs" role="tablist" aria-label="Ports" data-port-tabs></div>
 
-        <form class="card" data-conn-form>
-          <header class="card-header"><span class="icon">tune</span><h2>Connection</h2><code class="card-header-meta" data-conn-address></code></header>
-          <div class="socket-fields" data-conn-fields></div>
-          <p class="muted" data-conn-note></p>
-          <div class="form-actions">
-            <button class="button" type="submit"><span class="icon">save</span>Save and reconnect</button>
-            <span class="form-status" role="status" data-conn-status></span>
-          </div>
-        </form>
-
-        <div class="card terminal-card" data-term-card>
-          <header class="card-header terminal-header">
-            <span class="icon">terminal</span><h2>Terminal</h2>
-            <div class="terminal-buttons">
-              <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="rts"><span class="icon">toggle_off</span>RTS</button>
-              <button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="dtr"><span class="icon">toggle_off</span>DTR</button>
-              <button class="button secondary" type="button" disabled data-term-bootloader><span class="icon">memory</span>Bootloader</button>
-              <button class="button secondary" type="button" data-term-clear><span class="icon">clear_all</span>Clear</button>
-              <button class="button" type="button" data-term-connect><span class="icon">link</span><span>Connect</span></button>
-            </div>
-          </header>
-          <div data-term-screens></div>
-          <form class="terminal-input" data-term-form hidden>
-            <label class="field">
-              <span>Send</span>
-              <input type="text" autocomplete="off" spellcheck="false" disabled data-term-input>
-            </label>
-            <button class="button secondary" type="submit" disabled data-term-send><span class="icon">send</span>Send</button>
+        <div class="port-panel" role="tabpanel" id="port-panel">
+          <form class="card" data-conn-form>
+            <details open data-conn-details>
+              <summary class="card-header">
+                <span class="icon">tune</span><h2>Connection</h2>
+                <span class="card-header-meta"><span data-conn-summary></span><code data-conn-address></code></span>
+                <span class="icon collapse-icon">expand_more</span>
+              </summary>
+              <div class="port-fields" data-conn-fields></div>
+              <div class="form-actions">
+                <button class="button" type="submit"><span class="icon">save</span><span>Save and connect</span></button>
+                <span class="form-status" role="status" data-conn-status></span>
+              </div>
+            </details>
           </form>
-          <div class="socket-fields terminal-settings">
-            <label class="field">
-              <span>Input</span>
-              <span class="select"><select data-term-set="input"><option value="keys">Every key</option><option value="lines">Whole lines</option></select></span>
-            </label>
-            <label class="field">
-              <span>Enter sends</span>
-              <span class="select"><select data-term-set="eol"><option value="cr">CR</option><option value="lf">LF</option><option value="crlf">CR+LF</option><option value="none">Nothing</option></select></span>
-            </label>
-            <label class="field">
-              <span>Size</span>
-              <span class="select"><select data-term-set="size"><option value="fit">Fit the page</option><option value="80x24">80 × 24</option></select></span>
-            </label>
-            <label class="field">
-              <span>Show as</span>
-              <span class="select"><select data-term-set="hex"><option value="false">Text</option><option value="true">Hex</option></select></span>
-            </label>
-          </div>
-          <p class="muted" data-term-note></p>
-        </div>
 
-        <p class="muted page-note">Raw TCP keeps the serial settings fixed. In RFC 2217 mode they are the start values, and the client changes them. ESPHome is for Home Assistant, which sets them itself. USBTMC is for test instruments, which have none. RTS/CTS flow control needs a device with both lines wired.</p>
-        <p class="muted page-note">Web terminal only closes the TCP port to the network, so the device can only be used from this page, after signing in. Use it for consoles, such as a firewall or a server.</p>
-        <p class="muted page-note">Every key goes straight to the device, as in a terminal program: Tab, arrow keys and Ctrl+C work, and you only see what you type if the device echoes it. Whole lines is for devices that take one command at a time, such as test instruments. Garbage on the screen usually means the wrong baud rate. If a full-screen program looks wrong, pick 80 × 24.</p>
-        <p class="muted page-note">Bootloader is for ESP32 and ESP8266 boards with a USB-serial chip. An ESP32 sends its boot message at 115200 baud, so set the socket to that or it shows as garbage. An ESP8266 sends it at 74880, which the gateway doesn't have. To start the normal firmware again, turn RTS on and off.</p>
+          <div class="card terminal-card">
+            <header class="card-header terminal-header">
+              <span class="icon">terminal</span><h2>Terminal</h2>
+              <div class="terminal-buttons">
+                <span class="has-help" data-help="rts"><button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="rts"><span class="icon">toggle_off</span>RTS</button></span>
+                <span class="has-help" data-help="dtr"><button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="dtr"><span class="icon">toggle_off</span>DTR</button></span>
+                <span class="has-help" data-help="bootloader"><button class="button secondary" type="button" disabled data-term-bootloader><span class="icon">memory</span>Bootloader</button></span>
+                <button class="button secondary" type="button" data-term-clear><span class="icon">clear_all</span>Clear</button>
+                <span class="has-help" data-help="connect"><button class="button" type="button" data-term-connect><span class="icon">link</span><span>Connect</span></button></span>
+              </div>
+            </header>
+            <div class="terminal-screens" data-term-screens></div>
+            <form class="terminal-input" data-term-form hidden>
+              <label class="field">
+                <span>Send</span>
+                <input type="text" autocomplete="off" spellcheck="false" disabled data-term-input>
+              </label>
+              <button class="button secondary" type="submit" disabled data-term-send><span class="icon">send</span>Send</button>
+            </form>
+            <div class="port-fields terminal-settings">
+              <label class="field has-help" data-help="input">
+                <span>Input</span>
+                <span class="select"><select data-term-set="input"><option value="keys">Every key</option><option value="lines">Whole lines</option></select></span>
+              </label>
+              <label class="field has-help" data-help="eol">
+                <span>Enter sends</span>
+                <span class="select"><select data-term-set="eol"><option value="cr">CR</option><option value="lf">LF</option><option value="crlf">CR+LF</option><option value="none">Nothing</option></select></span>
+              </label>
+              <label class="field has-help" data-help="size">
+                <span>Size</span>
+                <span class="select"><select data-term-set="size"><option value="fit">Fit the page</option><option value="80x24">80 × 24</option></select></span>
+              </label>
+              <label class="field has-help" data-help="hex">
+                <span>Show as</span>
+                <span class="select"><select data-term-set="hex"><option value="false">Text</option><option value="true">Hex</option></select></span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="help" role="tooltip" id="help" hidden></div>
       </section>
 
       <section class="page" data-page="system" hidden>
@@ -171,9 +170,9 @@
             <dl class="details" data-sys-info></dl>
           </div>
           <div class="card">
-            <header class="card-header"><span class="icon">usb</span><h2>Sockets</h2></header>
+            <header class="card-header"><span class="icon">usb</span><h2>Ports</h2></header>
             <dl class="details" data-ports-info></dl>
-            <p class="muted">Connected another hub? Detect the ports to number them as sockets. Settings stay with their USB port, and new ports start in raw TCP mode.</p>
+            <p class="muted">Connected another hub? Detect the ports to number them again. Settings stay with their place on the hub, and new ports start in raw TCP mode.</p>
             <div class="form-actions">
               <button class="button secondary" type="button" data-detect><span class="icon">refresh</span>Detect ports</button>
               <span class="form-status" role="status" data-detect-status></span>

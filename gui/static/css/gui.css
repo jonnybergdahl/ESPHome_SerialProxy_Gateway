@@ -52,60 +52,173 @@ pre {
   border-radius: var(--radius-sm);
 }
 
-/* ---------- Sockets ---------- */
+/* ---------- Ports: as wide as the window, with a terminal that takes the height that is left ---------- */
 
-.socket-tabs {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
+.page[data-page="ports"]:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 100%;
 }
 
-.socket-tab {
-  padding: var(--space-2) var(--space-3);
+.main:has(> .page[data-page="ports"]:not([hidden])) {
+  padding: var(--space-3) var(--space-4);
+}
+
+.tabs {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tab {
+  flex: none;
+  min-width: 120px;
+  max-width: 260px;
+  padding: var(--space-2) var(--space-4);
   text-align: left;
   font: inherit;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
   cursor: pointer;
-  min-width: 0;
 }
 
-.socket-tab[aria-pressed="true"] {
-  border-color: var(--color-accent);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+.tab:hover {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
 }
 
-.socket-tab:focus-visible {
+.tab[aria-selected="true"] {
+  color: var(--color-accent);
+  border-bottom-color: var(--color-accent);
+}
+
+.tab:focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-.socket-tab .icon {
+.tab .icon {
   margin-left: var(--space-1);
   font-size: 16px;
   vertical-align: -3px;
-  color: var(--color-accent);
 }
 
-.socket-tab small {
+.tab small {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 400;
   color: var(--color-text-muted);
 }
 
-[data-conn-form] .card-header {
-  flex-wrap: wrap;
+.port-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
-.socket-fields {
+.port-panel .card {
+  margin-bottom: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.port-panel .card-header {
+  margin-top: calc(var(--space-4) * -1);
+}
+
+.port-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: var(--space-3) var(--space-4);
+}
+
+summary.card-header {
+  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.card-header::-webkit-details-marker {
+  display: none;
+}
+
+summary.card-header:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+details:not([open]) > summary.card-header {
+  margin-bottom: calc(var(--space-4) * -1);
+  border-bottom: 0;
+  border-radius: var(--radius-md);
+}
+
+details[open] [data-conn-summary] {
+  display: none;
+}
+
+[data-conn-summary] {
+  margin-right: var(--space-4);
+}
+
+.collapse-icon {
+  transition: transform var(--transition);
+}
+
+@media (max-width: 560px) {
+  summary .card-header-meta {
+    order: 1; /* on a line of its own, below the arrow */
+    width: 100%;
+  }
+
+  .collapse-icon {
+    margin-left: auto;
+  }
+}
+
+details[open] .collapse-icon {
+  transform: rotate(180deg);
+}
+
+details > .form-actions {
+  margin-top: var(--space-3);
+}
+
+/* ---------- Help on the settings ---------- */
+
+.field.has-help > span:first-child {
+  cursor: help;
+}
+
+/* A disabled control gets no mouse events, so let its .has-help parent have them. */
+.has-help :disabled {
+  pointer-events: none;
+}
+
+.field.has-help select:disabled {
+  opacity: 0.5;
+}
+
+.help {
+  position: fixed;
+  z-index: 40;
+  max-width: min(380px, 100vw - 16px);
+  padding: var(--space-3) var(--space-4);
+  font-size: 0.85rem;
+  white-space: pre-line;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+  pointer-events: none;
 }
 
 .card > .form-actions {
@@ -119,8 +232,17 @@ pre {
   cursor: default;
 }
 
-.terminal-card {
-  margin-top: var(--space-4);
+.port-panel .terminal-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+
+.terminal-screens {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
 }
 
 .terminal-header {
@@ -139,7 +261,7 @@ pre {
 }
 
 .terminal-settings {
-  margin-top: var(--space-4);
+  margin-top: var(--space-3);
 }
 
 .log-output {
@@ -160,7 +282,8 @@ pre {
 /* xterm.js draws in here; js/gui.js gives it the theme's colours. */
 .terminal-screen {
   box-sizing: content-box; /* the fit add-on takes width and height as the space for text */
-  height: max(300px, 100vh - 640px);
+  position: absolute;
+  inset: 0;
   padding: var(--space-3);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
@@ -170,7 +293,7 @@ pre {
 }
 
 .terminal-screen.is-fixed {
-  height: auto;
+  position: static;
   overflow-x: auto;
 }
 

@@ -1,0 +1,15 @@
+# Socket ${n} of serial-gateway.yaml, which includes this once per socket.
+# port_type: USB_SERIAL is only accepted for ESP32 usb_uart channels, so
+# host ports use TTL (the type is only a label for clients).
+# baud_rate is the setting at start; clients change it at runtime (needs the
+# patched components). DTR/RTS changes from clients work with stock ESPHome too.
+uart:
+  - id: uart_${n}
+    port: /var/lib/serial-gateway/esphome/port${n}
+    baud_rate: 115200
+
+serial_proxy:
+  - id: proxy_${n}
+    uart_id: uart_${n}
+    name: Socket ${n}
+    port_type: TTL

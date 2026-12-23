@@ -1,6 +1,6 @@
 # ESPHome host-platform build that exposes USB sockets as ESPHome serial
 # proxies. It runs next to ser2net: each socket is in one mode (raw TCP,
-# RFC 2217 or ESPHome), chosen on the web GUI's Sockets page.
+# RFC 2217 or ESPHome), chosen on the web GUI's Ports page.
 #
 # Build on the gateway itself (the host platform makes a native program for
 # the machine it is built on), with the box's name and MAC:

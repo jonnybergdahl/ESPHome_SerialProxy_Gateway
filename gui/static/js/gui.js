@@ -1,4 +1,6 @@
-// Serial Gateway pages: status, sockets (settings and terminal), system and account.
+// Serial Gateway pages: status, ports (settings and terminal), system and account.
+// What the pages call a port is a socket in the API and the rest of the gateway,
+// where "port" could also mean a TCP port.
 // Talks to the server's /api and /ws endpoints; a 401 sends the browser to the sign-in page.
 
 (function () {
@@ -43,14 +45,14 @@
     }
     if (p.mode === "usbtmc") {
       return `<dt>Mode</dt><dd>USBTMC, raw SCPI</dd>
-        <dt>Port</dt><dd><code>socket://${esc(location.hostname)}:${s.port}</code></dd>
+        <dt>Address</dt><dd><code>socket://${esc(location.hostname)}:${s.port}</code></dd>
         <dt>PyVISA</dt><dd><code>TCPIP::${esc(location.hostname)}::${s.port}::SOCKET</code></dd>
         <dt>Clients</dt><dd>${clientList(s.clients)}</dd>`;
     }
     const scheme = p.mode === "rfc2217" ? "rfc2217" : "socket";
     const settings = p.mode === "rfc2217" ? `starts at ${settingsText(p)}` : settingsText(p);
     return `<dt>Mode</dt><dd>${MODES[p.mode]}</dd>
-      <dt>Port</dt><dd>${p.web_only ? "Web terminal only" : `<code>${scheme}://${esc(location.hostname)}:${s.port}</code>`}</dd>
+      <dt>Address</dt><dd>${p.web_only ? "Web terminal only" : `<code>${scheme}://${esc(location.hostname)}:${s.port}</code>`}</dd>
       <dt>Serial</dt><dd>${settings}</dd>
       <dt>Clients</dt><dd>${clientList(s.clients)}</dd>`;
   }
@@ -70,14 +72,14 @@
       : "";
     const usbtmc = s.settings.mode === "usbtmc";
     const wrongMode = d && d.usbtmc !== usbtmc
-      ? `<dt>Note</dt><dd>${usbtmc ? "This is a serial device. Pick another mode for it" : "This is a USBTMC instrument. Pick USBTMC mode for it"} in <a href="#sockets" data-open="${s.socket}">Sockets</a>.</dd>`
+      ? `<dt>Note</dt><dd>${usbtmc ? "This is a serial device. Pick another mode for it" : "This is a USBTMC instrument. Pick USBTMC mode for it"} in <a href="#ports" data-open="${s.socket}">Ports</a>.</dd>`
       : "";
     return `<div class="card">
       <header class="card-header">
         <span class="icon${d ? "" : " is-off"}">${d ? "usb" : "usb_off"}</span>
-        <h2>Socket ${s.socket}</h2>
+        <h2>Port ${s.socket}</h2>
         <span class="card-header-meta">${count ? `${count} client${count > 1 ? "s" : ""}` : ""}</span>
-        <a class="icon-button" href="#sockets" data-open="${s.socket}" aria-label="Open socket ${s.socket}" title="Settings and terminal"><span class="icon">chevron_right</span></a>
+        <a class="icon-button" href="#ports" data-open="${s.socket}" aria-label="Open port ${s.socket}" title="Settings and terminal"><span class="icon">chevron_right</span></a>
       </header>
       <p class="socket-device${d ? "" : " is-empty"}">${esc(name)}</p>
       <dl class="details">
@@ -97,34 +99,47 @@
     $("[data-sockets]").innerHTML = status.sockets.map(socketCard).join("");
     for (const el of document.querySelectorAll("[data-new-ports]")) {
       el.hidden = !status.new_ports;
-      el.innerHTML = `The connected hub has ${status.new_ports} ports, and some of them have no socket yet. Go to <a href="#system">System</a> and select Detect ports to use them.`;
+      el.innerHTML = `The connected hub has ${status.new_ports} ports, and some of them have no number yet. Go to <a href="#system">System</a> and select Detect ports to use them.`;
     }
     if (!current || !socketOf(current)) selectSocket(status.sockets[0].socket);
     else showTabs();
   }
 
-  // ---------- Sockets: one socket at a time ----------
+  // ---------- Ports: a tab per port ----------
 
   let current = 0;
   const drafts = {}; // connection settings that aren't saved yet, per socket
   const socketOf = (n) => status?.sockets.find((s) => s.socket === n);
   const deviceName = (s) => (s.device ? s.device.product || s.device.tty : "Empty");
 
+  const tabs = $("[data-port-tabs]");
+
   function showTabs() {
-    const tabs = $("[data-socket-tabs]");
-    const html = status.sockets.map((s) => `<button class="socket-tab" type="button" data-tab="${s.socket}" aria-pressed="${s.socket === current}">
-      <span>Socket ${s.socket}${sessions[s.socket]?.ws ? '<span class="icon" title="Terminal connected">link</span>' : ""}</span>
+    const html = status.sockets.map((s) => `<button class="tab" type="button" role="tab" data-tab="${s.socket}" aria-controls="port-panel"
+      aria-selected="${s.socket === current}" tabindex="${s.socket === current ? 0 : -1}">
+      <span>Port ${s.socket}${sessions[s.socket]?.ws ? '<span class="icon" title="Terminal connected">link</span>' : ""}</span>
       <small>${esc(deviceName(s))} · ${MODES[s.settings.mode]}</small>
     </button>`).join("");
     if (tabs.dataset.html === html) return; // keeps the focus on a tab
-    const focused = document.activeElement?.dataset?.tab;
+    const focused = tabs.contains(document.activeElement);
     tabs.innerHTML = tabs.dataset.html = html;
-    if (focused) tabs.querySelector(`[data-tab="${focused}"]`)?.focus();
+    if (focused) tabs.querySelector("[aria-selected=true]").focus();
   }
+
+  tabs.addEventListener("keydown", (e) => {
+    const list = status.sockets.map((s) => s.socket);
+    const i = list.indexOf(current);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: -1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    selectSocket(list.at(to % list.length));
+  });
 
   function selectSocket(n) {
     current = n;
+    hideHelp();
     showTabs();
+    tabs.querySelector("[aria-selected=true]").scrollIntoView({ block: "nearest", inline: "nearest" });
     showConnection();
     showTerminal();
   }
@@ -146,49 +161,63 @@
   const FLOWS = [["none", "None"], ["rtscts", "RTS/CTS"]];
   const CLIENTS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, `Network, ${n} client${n > 1 ? "s" : ""}`]);
 
-  function selectField(name, label, values, value, disabled = []) {
+  // Always the same fields; the ones a mode doesn't use are disabled.
+  function selectField(name, label, values, value, { disabled = false, without = [] } = {}) {
     const options = values.map(([v, text]) =>
-      `<option value="${v}"${String(v) === String(value) ? " selected" : ""}${disabled.includes(v) ? " disabled" : ""}>${text}</option>`).join("");
-    return `<label class="field"><span>${label}</span><span class="select"><select name="${name}">${options}</select></span></label>`;
+      `<option value="${v}"${String(v) === String(value) ? " selected" : ""}${without.includes(v) ? " disabled" : ""}>${text}</option>`).join("");
+    return `<label class="field has-help" data-help="${name}"><span>${label}</span><span class="select"><select name="${name}"${disabled ? " disabled" : ""}>${options}</select></span></label>`;
   }
+
+  const isSerial = (p) => p.mode === "raw" || p.mode === "rfc2217";
 
   function showConnection() {
     const s = socketOf(current);
     const p = drafts[current] || s.settings;
-    const serial = p.mode === "raw" || p.mode === "rfc2217";
+    const disabled = !isSerial(p);
     const modes = Object.entries(MODES).map(([value, text]) =>
       [value, value === "esphome" && !status.esphome_installed ? `${text} (not installed)` : text]);
-    let html = selectField("mode", "Mode", modes, p.mode, status.esphome_installed ? [] : ["esphome"]);
-    if (serial) {
-      html += selectField("baud", p.mode === "raw" ? "Baud rate" : "Start baud rate", status.baud_rates.map((b) => [b, b]), p.baud) +
-        selectField("format", "Format", FORMATS, `${p.bits}${p.parity}${p.stop}`) +
-        selectField("flow", "Flow control", FLOWS, p.flow);
-    }
-    if (p.mode !== "esphome") {
-      html += selectField("reach", "Reachable from", serial ? [...CLIENTS, ["web", "Web terminal only"]] : CLIENTS,
-        serial && p.web_only ? "web" : p.max_clients);
-    }
-    $("[data-conn-fields]").innerHTML = html;
-    $("[data-conn-note]").textContent = p.mode === "esphome"
-      ? `Home Assistant uses this socket, as the serial proxy "Socket ${current}", and sets the serial settings itself.` : "";
-    $("[data-conn-note]").hidden = p.mode !== "esphome";
+    $("[data-conn-fields]").innerHTML =
+      selectField("mode", "Mode", modes, p.mode, { without: status.esphome_installed ? [] : ["esphome"] }) +
+      selectField("baud", "Baud rate", status.baud_rates.map((b) => [b, b]), p.baud, { disabled }) +
+      selectField("format", "Format", FORMATS, `${p.bits}${p.parity}${p.stop}`, { disabled }) +
+      selectField("flow", "Flow control", FLOWS, p.flow, { disabled }) +
+      selectField("reach", "Reachable from", [...CLIENTS, ["web", "Web terminal only"]],
+        p.web_only && !disabled ? "web" : p.max_clients,
+        { disabled: p.mode === "esphome", without: disabled ? ["web"] : [] });
     showAddress();
+    showSaveButton();
     setStatus(connStatus, drafts[current] ? unsavedText(s, p) : "");
   }
 
+  // Saving also connects the terminal, which an ESPHome socket doesn't have.
+  function showSaveButton() {
+    connForm.querySelector("[type=submit] .icon + span").textContent =
+      shown().mode === "esphome" ? "Save" : session()?.ws ? "Save and reconnect" : "Save and connect";
+  }
+
+  // The header: the address, and when collapsed also the saved settings.
   function showAddress() {
     const s = socketOf(current);
-    const { mode, web_only: web } = s.settings;
-    $("[data-conn-address]").textContent = web && (mode === "raw" || mode === "rfc2217") ? "Web terminal only"
-      : mode === "esphome" ? `ESPHome API, port ${s.port}`
-        : `${mode === "rfc2217" ? "rfc2217" : "socket"}://${location.hostname}:${s.port}`;
+    const p = s.settings;
+    $("[data-conn-summary]").textContent = [drafts[current] && "Not saved yet", MODES[p.mode], isSerial(p) && settingsText(p)].filter(Boolean).join(" · ");
+    $("[data-conn-address]").textContent = p.web_only && isSerial(p) ? "Web terminal only"
+      : p.mode === "esphome" ? `ESPHome API, port ${s.port}`
+        : `${p.mode === "rfc2217" ? "rfc2217" : "socket"}://${location.hostname}:${s.port}`;
   }
+
+  // Remembered in this browser, for all ports.
+  const details = $("[data-conn-details]");
+  details.open = localStorage.getItem("connection-collapsed") !== "1";
+  details.addEventListener("toggle", () => {
+    localStorage.setItem("connection-collapsed", details.open ? "0" : "1");
+    hideHelp();
+  });
 
   // ESPHome sockets share a program, and so do USBTMC sockets; the others have a ser2net each.
   function unsavedText(s, p) {
     const modes = [s.settings.mode, p.mode];
     const shared = ["esphome", "usbtmc"].filter((m) => modes.includes(m)).map((m) => MODES[m]);
-    return `Not saved yet. Saving disconnects this socket's clients${shared.length ? `, and those of the other ${shared.join(" and ")} sockets` : ""}.`;
+    return `Not saved yet. Saving disconnects this port's clients${shared.length ? `, and those of the other ${shared.join(" and ")} ports` : ""}.`;
   }
 
   connForm.addEventListener("change", () => {
@@ -219,9 +248,12 @@
     e.preventDefault();
     const n = current;
     const p = drafts[n];
-    if (!p) return setStatus(connStatus, "Nothing has changed.");
     const session = sessions[n];
-    const reconnect = Boolean(session?.ws);
+    if (!p) {
+      if (saved().mode === "esphome") setStatus(connStatus, "Nothing has changed.");
+      else session.reconnect();
+      return;
+    }
     const button = connForm.querySelector("[type=submit]");
     button.disabled = true;
     setStatus(connStatus, "Saving…");
@@ -239,8 +271,83 @@
       showTerminal();
       setStatus(connStatus, j.ok ? "Saved." : j.error, !j.ok);
     }
-    if (j.ok && reconnect) session.reconnect(p.mode !== "esphome");
+    if (!j.ok) return;
+    if (p.mode === "esphome") session.disconnect();
+    else session.reconnect();
   });
+
+  // ---------- Help on the settings ----------
+
+  // Shown while the mouse is over a setting, when it gets the keyboard focus, and when it is tapped.
+  const HELP = {
+    mode: () => `Raw TCP: fixed serial settings.
+      RFC 2217: the client can change the settings, and DTR and RTS.
+      ESPHome: for Home Assistant, which sets them itself. It sees this port as the serial proxy "Socket ${current}".
+      USBTMC: for test instruments such as oscilloscopes, which take SCPI commands and have no serial settings.`,
+    baud: () => `${unused()}In RFC 2217 mode this is the start value. Garbage in the terminal usually means the wrong baud rate.`,
+    format: () => `${unused()}Data bits, parity and stop bits. Most devices use 8N1. In RFC 2217 mode this is the start value.`,
+    flow: () => `${unused()}RTS/CTS needs a device with both lines wired. In RFC 2217 mode this is the start value.`,
+    reach: () => `${shown().mode === "esphome" ? "Not used in ESPHome mode, where Home Assistant connects through the ESPHome API.\n" : ""}Network: up to this many clients at a time. One more disconnects the oldest.
+      Web terminal only: closes the TCP port to the network, so the device can only be used from this page, after signing in. For consoles, such as a firewall or a server. Raw TCP and RFC 2217 only.`,
+    rts: () => `${lineHelp(true)}Turns the RTS line on or off. On most ESP32 boards, turning it on and off again restarts the board.`,
+    dtr: () => `${lineHelp(false)}Turns the DTR line on or off.`,
+    bootloader: () => `${lineHelp(true)}Puts an ESP32 or ESP8266 board with a USB-serial chip in download mode. Turn RTS on and off to start its normal firmware again.
+      An ESP32 sends its boot message at 115200 baud, so set the port to that or it shows as garbage. An ESP8266 sends it at 74880, which the gateway doesn't have.`,
+    connect: () => (saved().mode === "esphome" ? "The terminal can't be used in ESPHome mode, where the port belongs to Home Assistant." : ""),
+    input: () => `Every key: goes straight to the device, so Tab, arrow keys and Ctrl+C work. You only see what you type if the device echoes it.
+      Whole lines: for devices that take one command at a time. USBTMC ports always use it.`,
+    eol: () => "What the Enter key sends to the device. If a device doesn't react to Enter, try another one.",
+    size: () => "The device can't see how big the screen is. If a full-screen program looks wrong, pick 80 × 24.",
+    hex: () => "Hex shows every received byte as two digits.",
+  };
+  const saved = () => socketOf(current).settings;
+  const shown = () => drafts[current] || saved();
+  const unused = () => (isSerial(shown()) ? "" : `Not used in ${MODES[shown().mode]} mode.\n`);
+  const lineHelp = (rts) => (!isSerial(saved()) ? `Not used in ${MODES[saved().mode]} mode.\n`
+    : rts && saved().flow === "rtscts" ? "Not available: RTS is used for flow control on this port.\n"
+      : session()?.ws ? "" : "Connect the terminal first.\n");
+  const help = $("#help");
+  let helpTimer;
+
+  function hideHelp() {
+    clearTimeout(helpTimer);
+    $("[aria-describedby=help]")?.removeAttribute("aria-describedby");
+    help.hidden = true;
+  }
+
+  function showHelp(el) {
+    hideHelp();
+    const text = el.isConnected && HELP[el.dataset.help]();
+    if (!text) return;
+    help.textContent = text.replace(/\n\s+/g, "\n");
+    help.hidden = false;
+    el.querySelector("select, button")?.setAttribute("aria-describedby", "help");
+    const at = el.getBoundingClientRect();
+    const { width, height } = help.getBoundingClientRect();
+    const below = at.bottom + 6 + height <= innerHeight;
+    help.style.left = `${Math.max(8, Math.min(at.left, innerWidth - width - 8))}px`;
+    help.style.top = `${below ? at.bottom + 6 : Math.max(8, at.top - height - 6)}px`;
+  }
+
+  const helpFor = (e) => e.target.closest?.("[data-help]");
+  document.addEventListener("pointerover", (e) => {
+    const el = helpFor(e);
+    if (e.pointerType === "touch" || el?.contains(e.relatedTarget)) return;
+    hideHelp();
+    if (el) helpTimer = setTimeout(showHelp, 400, el);
+  });
+  document.addEventListener("pointerdown", hideHelp); // out of the way of an open list
+  document.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch" && helpFor(e)) showHelp(helpFor(e));
+  });
+  document.addEventListener("focusin", (e) => {
+    if (helpFor(e) && e.target.matches(":focus-visible")) showHelp(helpFor(e));
+  });
+  document.addEventListener("focusout", hideHelp);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideHelp();
+  });
+  $(".main").addEventListener("scroll", hideHelp);
 
   // ---------- Terminal ----------
 
@@ -384,7 +491,7 @@
         // Opening the port turns both lines on. Another client on the socket may have changed them.
         this.lines = { rts: !usbtmc, dtr: !usbtmc };
         const speed = usbtmc ? ", USBTMC" : p ? `, ${p.mode === "rfc2217" ? "starts at " : ""}${settingsText(p)}` : "";
-        this.info(`connected to socket ${this.n}${speed}`);
+        this.info(`connected to port ${this.n}${speed}`);
         this.changed();
         if (this.n === current) termFocus();
       };
@@ -411,10 +518,9 @@
       this.ws?.close();
     }
 
-    // After new connection settings: the old connection is dead or about to be.
-    reconnect(again) {
+    // Connect, also after new settings, when the old connection is dead or about to be.
+    reconnect() {
       const old = this.ws;
-      if (!again) return this.disconnect();
       this.ws = null;
       old?.close();
       this.restore();
@@ -424,17 +530,15 @@
 
   function termFocus() {
     const s = session();
-    if (!s?.ws || $("[data-page=sockets]").hidden) return;
+    if (!s?.ws || $("[data-page=ports]").hidden) return;
     if (s.lineMode) input.focus();
     else s.term.focus();
     (s.lineMode ? form : s.screen).scrollIntoView({ block: "nearest" });
   }
 
-  // The socket's screen and settings, or nothing for an ESPHome socket.
+  // The socket's screen and settings. An ESPHome socket has no terminal, so its controls are disabled.
   function showTerminal() {
     const s = socketOf(current);
-    const esphome = s.settings.mode === "esphome";
-    $("[data-term-card]").hidden = esphome;
     sessions[current] ??= new Session(current, { ...s.terminal });
     const mine = session();
     // Instruments take whole commands and don't echo.
@@ -449,26 +553,24 @@
     const p = socketOf(current).settings;
     const connected = Boolean(s.ws);
     const usbtmc = p.mode === "usbtmc";
-    const flow = !usbtmc && p.flow === "rtscts";
+    const flow = p.flow === "rtscts";
     for (const el of termSettings) el.value = String(s.settings[el.dataset.termSet]);
     $("[data-term-set=eol] [value=none]").disabled = !s.lineMode;
     $("[data-term-set=input]").disabled = usbtmc;
     form.hidden = !s.lineMode;
+    showSaveButton();
+    connectButton.disabled = p.mode === "esphome" && !connected;
     input.disabled = $("[data-term-send]").disabled = !connected;
     connectButton.querySelector(".icon").textContent = connected ? "link_off" : "link";
     connectButton.querySelector(".icon + span").textContent = connected ? "Disconnect" : "Connect";
     for (const button of [...lineButtons, bootButton]) {
-      button.hidden = usbtmc;
-      button.disabled = !connected || (flow && button.dataset.termLine !== "dtr");
+      button.disabled = !connected || !isSerial(p) || (flow && button.dataset.termLine !== "dtr");
     }
     for (const button of lineButtons) {
       const on = s.lines[button.dataset.termLine];
       button.setAttribute("aria-pressed", String(on));
       button.querySelector(".icon").textContent = on ? "toggle_on" : "toggle_off";
     }
-    const note = $("[data-term-note]");
-    note.hidden = !(connected && flow);
-    note.textContent = note.hidden ? "" : "RTS is used for flow control on this socket.";
   }
 
   // Saved per socket on the gateway; nothing is restarted.
@@ -542,19 +644,19 @@
       (i.mem_mb ? row("Memory", `${i.mem_mb.available} MB free of ${i.mem_mb.total} MB`) : "") +
       (i.cpu_temp_c != null ? row("CPU", `${i.cpu_temp_c} °C`) : "");
     $("[data-ports-info]").innerHTML = i.sockets.length
-      ? row("Sockets", i.sockets.length) + row("USB ports", i.sockets.map(esc).join(", "))
-      : row("Sockets", "No hub found yet, so four are shown");
+      ? row("Ports", i.sockets.length) + row("USB paths", i.sockets.map(esc).join(", "))
+      : row("Ports", "No hub found yet, so four are shown");
     const stateRow = (state) => {
       const icon = { active: "check_circle", inactive: "pause_circle" }[state] || "error";
       return row("State", `<span class="icon state-icon${icon === "error" ? " is-bad" : ""}">${icon}</span>${esc(state)}`);
     };
     $("[data-ser2net-info]").innerHTML = stateRow(i.ser2net_state) + row("Version", esc(i.ser2net_version || "–")) +
-      (i.ser2net_state === "inactive" ? row("", "Runs once per socket in raw TCP or RFC 2217 mode.") : "");
+      (i.ser2net_state === "inactive" ? row("", "Runs once per port in raw TCP or RFC 2217 mode.") : "");
     $("[data-usbtmc-info]").innerHTML = stateRow(i.usbtmc_state) +
-      (i.usbtmc_state === "active" ? "" : row("", "Runs while a socket is in USBTMC mode."));
+      (i.usbtmc_state === "active" ? "" : row("", "Runs while a port is in USBTMC mode."));
     $("[data-esphome-info]").innerHTML = i.esphome_installed
       ? stateRow(i.esphome_state) + row("Version", esc(i.esphome_version || "–")) +
-        (i.esphome_state === "active" ? "" : row("", "Runs while a socket is in ESPHome mode."))
+        (i.esphome_state === "active" ? "" : row("", "Runs while a port is in ESPHome mode."))
       : row("State", "Not installed") + row("", "Install with <code>setup/install.sh --esphome</code>.");
     loadLog();
   }
@@ -585,7 +687,7 @@
       await loadStatus();
       await loadSystem();
     }
-    setStatus(out, j.ok ? `${status.sockets.length} sockets.` : j.error, !j.ok);
+    setStatus(out, j.ok ? `${status.sockets.length} port${status.sockets.length > 1 ? "s" : ""}.` : j.error, !j.ok);
   });
 
   $("[data-log-refresh]").addEventListener("click", loadLog);
@@ -614,7 +716,7 @@
   function onPage() {
     const page = location.hash.slice(1) || "status";
     if (page === "system") loadSystem();
-    if (page === "terminal" || page === "ports") location.replace("#sockets"); // the pages it replaced
+    if (page === "terminal" || page === "sockets") location.replace("#ports"); // older names
   }
 
   window.addEventListener("hashchange", onPage);
