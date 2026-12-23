@@ -125,7 +125,7 @@ pre {
 }
 
 .port-panel .card {
-  margin-bottom: var(--space-3);
+  margin-bottom: 0;
   padding: var(--space-4) var(--space-5);
 }
 
@@ -139,56 +139,72 @@ pre {
   gap: var(--space-3) var(--space-4);
 }
 
-summary.card-header {
+@media (min-width: 1100px) {
+  .port-fields {
+    grid-template-columns: repeat(5, 1fr); /* both rows line up */
+  }
+}
+
+.port-fields + .port-fields {
+  margin-top: var(--space-3);
+}
+
+.port-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.port-header {
   flex-wrap: wrap;
+}
+
+.collapse-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  list-style: none;
 }
 
-summary.card-header::-webkit-details-marker {
-  display: none;
-}
-
-summary.card-header:focus-visible {
+.collapse-toggle:focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-
-details:not([open]) > summary.card-header {
-  margin-bottom: calc(var(--space-4) * -1);
-  border-bottom: 0;
-  border-radius: var(--radius-md);
-}
-
-details[open] [data-conn-summary] {
-  display: none;
-}
-
-[data-conn-summary] {
-  margin-right: var(--space-4);
+  outline-offset: 4px;
 }
 
 .collapse-icon {
   transition: transform var(--transition);
 }
 
-@media (max-width: 560px) {
-  summary .card-header-meta {
-    order: 1; /* on a line of its own, below the arrow */
-    width: 100%;
-  }
-
-  .collapse-icon {
-    margin-left: auto;
-  }
-}
-
-details[open] .collapse-icon {
+[aria-expanded="true"] > .collapse-icon {
   transform: rotate(180deg);
 }
 
-details > .form-actions {
-  margin-top: var(--space-3);
+.port-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-4);
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.port-card > .form-status {
+  margin: var(--space-3) 0 0;
+}
+
+[data-settings][hidden] + .form-status,
+[data-settings][hidden] + .form-status:empty + .terminal-screens {
+  margin-top: 0;
+}
+
+.port-card > .form-status:empty {
+  display: none;
 }
 
 /* ---------- Help on the settings ---------- */
@@ -232,21 +248,11 @@ details > .form-actions {
   cursor: default;
 }
 
-.port-panel .terminal-card {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  margin-bottom: 0;
-}
-
 .terminal-screens {
   position: relative;
   flex: 1;
   min-height: 300px;
-}
-
-.terminal-header {
-  flex-wrap: wrap;
+  margin-top: var(--space-4);
 }
 
 .terminal-buttons {
@@ -258,10 +264,6 @@ details > .form-actions {
 
 .terminal-buttons [aria-pressed="true"] .icon {
   color: var(--color-accent);
-}
-
-.terminal-settings {
-  margin-top: var(--space-3);
 }
 
 .log-output {

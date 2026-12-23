@@ -102,24 +102,12 @@
         <div class="tabs" role="tablist" aria-label="Ports" data-port-tabs></div>
 
         <div class="port-panel" role="tabpanel" id="port-panel">
-          <form class="card" data-conn-form>
-            <details open data-conn-details>
-              <summary class="card-header">
-                <span class="icon">tune</span><h2>Connection</h2>
-                <span class="card-header-meta"><span data-conn-summary></span><code data-conn-address></code></span>
-                <span class="icon collapse-icon">expand_more</span>
-              </summary>
-              <div class="port-fields" data-conn-fields></div>
-              <div class="form-actions">
-                <button class="button" type="submit"><span class="icon">save</span><span>Save and connect</span></button>
-                <span class="form-status" role="status" data-conn-status></span>
-              </div>
-            </details>
-          </form>
-
-          <div class="card terminal-card">
-            <header class="card-header terminal-header">
-              <span class="icon">terminal</span><h2>Terminal</h2>
+          <div class="card port-card">
+            <header class="card-header port-header">
+              <button class="collapse-toggle" type="button" aria-expanded="true" aria-controls="port-settings" data-collapse>
+                <span class="icon">tune</span><h2>Settings</h2><span class="icon collapse-icon">expand_more</span>
+              </button>
+              <span class="port-summary"><span data-conn-summary></span><code data-conn-address></code></span>
               <div class="terminal-buttons">
                 <span class="has-help" data-help="rts"><button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="rts"><span class="icon">toggle_off</span>RTS</button></span>
                 <span class="has-help" data-help="dtr"><button class="button secondary" type="button" aria-pressed="false" disabled data-term-line="dtr"><span class="icon">toggle_off</span>DTR</button></span>
@@ -128,6 +116,28 @@
                 <span class="has-help" data-help="connect"><button class="button" type="button" data-term-connect><span class="icon">link</span><span>Connect</span></button></span>
               </div>
             </header>
+            <div id="port-settings" data-settings>
+              <form class="port-fields" data-conn-form></form>
+              <div class="port-fields">
+                <label class="field has-help" data-help="input">
+                  <span>Input</span>
+                  <span class="select"><select data-term-set="input"><option value="keys">Every key</option><option value="lines">Whole lines</option></select></span>
+                </label>
+                <label class="field has-help" data-help="eol">
+                  <span>Enter sends</span>
+                  <span class="select"><select data-term-set="eol"><option value="cr">CR</option><option value="lf">LF</option><option value="crlf">CR+LF</option><option value="none">Nothing</option></select></span>
+                </label>
+                <label class="field has-help" data-help="size">
+                  <span>Size</span>
+                  <span class="select"><select data-term-set="size"><option value="fit">Fit the page</option><option value="80x24">80 × 24</option></select></span>
+                </label>
+                <label class="field has-help" data-help="hex">
+                  <span>Show as</span>
+                  <span class="select"><select data-term-set="hex"><option value="false">Text</option><option value="true">Hex</option></select></span>
+                </label>
+              </div>
+            </div>
+            <p class="form-status" role="status" data-conn-status></p>
             <div class="terminal-screens" data-term-screens></div>
             <form class="terminal-input" data-term-form hidden>
               <label class="field">
@@ -136,24 +146,6 @@
               </label>
               <button class="button secondary" type="submit" disabled data-term-send><span class="icon">send</span>Send</button>
             </form>
-            <div class="port-fields terminal-settings">
-              <label class="field has-help" data-help="input">
-                <span>Input</span>
-                <span class="select"><select data-term-set="input"><option value="keys">Every key</option><option value="lines">Whole lines</option></select></span>
-              </label>
-              <label class="field has-help" data-help="eol">
-                <span>Enter sends</span>
-                <span class="select"><select data-term-set="eol"><option value="cr">CR</option><option value="lf">LF</option><option value="crlf">CR+LF</option><option value="none">Nothing</option></select></span>
-              </label>
-              <label class="field has-help" data-help="size">
-                <span>Size</span>
-                <span class="select"><select data-term-set="size"><option value="fit">Fit the page</option><option value="80x24">80 × 24</option></select></span>
-              </label>
-              <label class="field has-help" data-help="hex">
-                <span>Show as</span>
-                <span class="select"><select data-term-set="hex"><option value="false">Text</option><option value="true">Hex</option></select></span>
-              </label>
-            </div>
           </div>
         </div>
         <div class="help" role="tooltip" id="help" hidden></div>

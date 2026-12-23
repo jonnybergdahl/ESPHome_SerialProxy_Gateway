@@ -153,6 +153,7 @@
 
   const connForm = $("[data-conn-form]");
   const connStatus = $("[data-conn-status]");
+  let saving = false;
 
   // Data bits, parity and stop bits in one field: 8N1 first, then the other common ones.
   const FORMATS = ["8n1", "8e1", "8o1", "8n2", "7e1", "7o1", "7n1", "7n2", "8e2", "8o2", "7e2", "7o2",
@@ -176,7 +177,7 @@
     const disabled = !isSerial(p);
     const modes = Object.entries(MODES).map(([value, text]) =>
       [value, value === "esphome" && !status.esphome_installed ? `${text} (not installed)` : text]);
-    $("[data-conn-fields]").innerHTML =
+    connForm.innerHTML =
       selectField("mode", "Mode", modes, p.mode, { without: status.esphome_installed ? [] : ["esphome"] }) +
       selectField("baud", "Baud rate", status.baud_rates.map((b) => [b, b]), p.baud, { disabled }) +
       selectField("format", "Format", FORMATS, `${p.bits}${p.parity}${p.stop}`, { disabled }) +
@@ -185,39 +186,53 @@
         p.web_only && !disabled ? "web" : p.max_clients,
         { disabled: p.mode === "esphome", without: disabled ? ["web"] : [] });
     showAddress();
-    showSaveButton();
+    showConnectButton();
     setStatus(connStatus, drafts[current] ? unsavedText(s, p) : "");
   }
 
-  // Saving also connects the terminal, which an ESPHome socket doesn't have.
-  function showSaveButton() {
-    connForm.querySelector("[type=submit] .icon + span").textContent =
-      shown().mode === "esphome" ? "Save" : session()?.ws ? "Save and reconnect" : "Save and connect";
+  // Connect saves changed settings first. An ESPHome socket has no terminal, so there it can only save.
+  function showConnectButton() {
+    const connected = Boolean(session()?.ws);
+    const [icon, text] = !drafts[current] ? (connected ? ["link_off", "Disconnect"] : ["link", "Connect"])
+      : shown().mode === "esphome" ? ["save", "Save"]
+        : connected ? ["sync", "Reconnect"] : ["link", "Connect"];
+    connectButton.querySelector(".icon").textContent = icon;
+    connectButton.querySelector(".icon + span").textContent = text;
+    connectButton.disabled = saving || (!drafts[current] && !connected && saved().mode === "esphome");
   }
 
   // The header: the address, and when collapsed also the saved settings.
   function showAddress() {
     const s = socketOf(current);
     const p = s.settings;
-    $("[data-conn-summary]").textContent = [drafts[current] && "Not saved yet", MODES[p.mode], isSerial(p) && settingsText(p)].filter(Boolean).join(" · ");
+    $("[data-conn-summary]").textContent = [MODES[p.mode], isSerial(p) && settingsText(p)].filter(Boolean).join(" · ");
     $("[data-conn-address]").textContent = p.web_only && isSerial(p) ? "Web terminal only"
       : p.mode === "esphome" ? `ESPHome API, port ${s.port}`
         : `${p.mode === "rfc2217" ? "rfc2217" : "socket"}://${location.hostname}:${s.port}`;
   }
 
   // Remembered in this browser, for all ports.
-  const details = $("[data-conn-details]");
-  details.open = localStorage.getItem("connection-collapsed") !== "1";
-  details.addEventListener("toggle", () => {
-    localStorage.setItem("connection-collapsed", details.open ? "0" : "1");
-    hideHelp();
+  const collapse = $("[data-collapse]");
+
+  function showSettings(open) {
+    collapse.setAttribute("aria-expanded", String(open));
+    $("[data-settings]").hidden = !open;
+    $("[data-conn-summary]").hidden = open;
+  }
+
+  showSettings(localStorage.getItem("settings-collapsed") !== "1");
+  collapse.addEventListener("click", () => {
+    const open = collapse.getAttribute("aria-expanded") !== "true";
+    localStorage.setItem("settings-collapsed", open ? "0" : "1");
+    showSettings(open);
   });
 
   // ESPHome sockets share a program, and so do USBTMC sockets; the others have a ser2net each.
   function unsavedText(s, p) {
     const modes = [s.settings.mode, p.mode];
     const shared = ["esphome", "usbtmc"].filter((m) => modes.includes(m)).map((m) => MODES[m]);
-    return `Not saved yet. Saving disconnects this port's clients${shared.length ? `, and those of the other ${shared.join(" and ")} ports` : ""}.`;
+    const button = p.mode === "esphome" ? "Saving" : session()?.ws ? "Reconnect saves the change and" : "Connect saves the change and";
+    return `Not saved yet. ${button} disconnects this port's clients${shared.length ? `, and those of the other ${shared.join(" and ")} ports` : ""}.`;
   }
 
   connForm.addEventListener("change", () => {
@@ -244,18 +259,13 @@
     if (focused) connForm.elements[focused]?.focus();
   });
 
-  connForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  // Saves the changed settings of the current socket, then connects its terminal.
+  async function saveAndConnect() {
     const n = current;
     const p = drafts[n];
     const session = sessions[n];
-    if (!p) {
-      if (saved().mode === "esphome") setStatus(connStatus, "Nothing has changed.");
-      else session.reconnect();
-      return;
-    }
-    const button = connForm.querySelector("[type=submit]");
-    button.disabled = true;
+    saving = true;
+    showConnectButton();
     setStatus(connStatus, "Saving…");
     let j;
     try {
@@ -263,18 +273,19 @@
     } catch {
       j = { error: "The gateway doesn't answer." };
     }
-    button.disabled = false;
+    saving = false;
     if (j.ok) delete drafts[n];
     await loadStatus();
-    if (current === n) {
-      if (j.ok) showConnection();
-      showTerminal();
-      setStatus(connStatus, j.ok ? "Saved." : j.error, !j.ok);
+    showConnection();
+    showTerminal();
+    if (!j.ok) {
+      if (current === n) setStatus(connStatus, j.error, true);
+      return;
     }
-    if (!j.ok) return;
-    if (p.mode === "esphome") session.disconnect();
-    else session.reconnect();
-  });
+    if (p.mode !== "esphome") return session.reconnect();
+    session.disconnect();
+    if (current === n) setStatus(connStatus, "Saved.");
+  }
 
   // ---------- Help on the settings ----------
 
@@ -293,7 +304,7 @@
     dtr: () => `${lineHelp(false)}Turns the DTR line on or off.`,
     bootloader: () => `${lineHelp(true)}Puts an ESP32 or ESP8266 board with a USB-serial chip in download mode. Turn RTS on and off to start its normal firmware again.
       An ESP32 sends its boot message at 115200 baud, so set the port to that or it shows as garbage. An ESP8266 sends it at 74880, which the gateway doesn't have.`,
-    connect: () => (saved().mode === "esphome" ? "The terminal can't be used in ESPHome mode, where the port belongs to Home Assistant." : ""),
+    connect: () => (drafts[current] ? unsavedText(socketOf(current), drafts[current]) : saved().mode === "esphome" ? "The terminal can't be used in ESPHome mode, where the port belongs to Home Assistant." : ""),
     input: () => `Every key: goes straight to the device, so Tab, arrow keys and Ctrl+C work. You only see what you type if the device echoes it.
       Whole lines: for devices that take one command at a time. USBTMC ports always use it.`,
     eol: () => "What the Enter key sends to the device. If a device doesn't react to Enter, try another one.",
@@ -558,11 +569,8 @@
     $("[data-term-set=eol] [value=none]").disabled = !s.lineMode;
     $("[data-term-set=input]").disabled = usbtmc;
     form.hidden = !s.lineMode;
-    showSaveButton();
-    connectButton.disabled = p.mode === "esphome" && !connected;
+    showConnectButton();
     input.disabled = $("[data-term-send]").disabled = !connected;
-    connectButton.querySelector(".icon").textContent = connected ? "link_off" : "link";
-    connectButton.querySelector(".icon + span").textContent = connected ? "Disconnect" : "Connect";
     for (const button of [...lineButtons, bootButton]) {
       button.disabled = !connected || !isSerial(p) || (flow && button.dataset.termLine !== "dtr");
     }
@@ -595,7 +603,8 @@
 
   connectButton.addEventListener("click", () => {
     const s = session();
-    if (s.ws) s.disconnect();
+    if (drafts[current]) saveAndConnect();
+    else if (s.ws) s.disconnect();
     else s.connect();
   });
 
