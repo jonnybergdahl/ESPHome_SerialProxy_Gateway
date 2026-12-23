@@ -5,17 +5,17 @@
 # after the open (DTR goes up) is echoed back to the device as input.
 # The settings set here stay in place for every later open. A script does it
 # because stty is too slow for this on a Pi Zero (see udev/serial-raw.py).
-ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*|ttyUSB[0-9]*", RUN+="/opt/usb-port-gateway/serial-raw /dev/%k"
+ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*|ttyUSB[0-9]*", RUN+="/opt/serial-gateway/serial-raw /dev/%k"
 
-# Name the ports by USB port: /dev/usb-port-gateway/tty-1-1.3 is whatever is in
+# Name the ports by USB port: /dev/serial-gateway/tty-1-1.3 is whatever is in
 # port 3 of the hub on the Zero's only USB port (1-1), and tty-1-1.4.2 is
 # behind a second hub in port 4. The web GUI finds out which ports there are
 # and numbers them as sockets. Only the first interface (:1.0) of a device gets
 # the name. %b is the USB device, the parent that KERNELS and ATTRS match.
 # The replug service makes the ESPHome program open the device again.
-SUBSYSTEM=="tty", ENV{ID_PATH}=="*-usb-0:*:1.0", KERNELS=="1-1*", ATTRS{idVendor}=="?*", SYMLINK+="usb-port-gateway/tty-%b", TAG+="systemd", ENV{SYSTEMD_WANTS}+="usb-port-gateway-replug@%b.service"
+SUBSYSTEM=="tty", ENV{ID_PATH}=="*-usb-0:*:1.0", KERNELS=="1-1*", ATTRS{idVendor}=="?*", SYMLINK+="serial-gateway/tty-%b", TAG+="systemd", ENV{SYSTEMD_WANTS}+="serial-gateway-replug@%b.service"
 
 # USB test instruments (USBTMC) aren't serial ports: they get
-# /dev/usb-port-gateway/usbtmc-1-1.3 and so on, and access for dialout, for the
+# /dev/serial-gateway/usbtmc-1-1.3 and so on, and access for dialout, for the
 # sockets in USBTMC mode (usbtmc/usbtmc_bridge.py).
-SUBSYSTEM=="usbmisc", KERNEL=="usbtmc[0-9]*", KERNELS=="1-1*", ATTRS{idVendor}=="?*", SYMLINK+="usb-port-gateway/usbtmc-%b", GROUP="dialout", MODE="0660"
+SUBSYSTEM=="usbmisc", KERNEL=="usbtmc[0-9]*", KERNELS=="1-1*", ATTRS{idVendor}=="?*", SYMLINK+="serial-gateway/usbtmc-%b", GROUP="dialout", MODE="0660"

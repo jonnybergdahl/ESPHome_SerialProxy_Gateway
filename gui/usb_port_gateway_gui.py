@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Web GUI for the USB port gateway.
+"""Web GUI for the serial gateway.
 
 A socket is a USB port that a device can be plugged into. Which ones there are
 is detected (see detect_sockets) and saved, so numbers don't move when a hub
@@ -13,7 +13,7 @@ drops out. Each socket is in one mode:
 - Ports: a tab per socket with its settings and a browser terminal. (The pages
   say port where this file says socket.)
   Saving the connection settings writes the config of the socket's own ser2net
-  (raw and RFC 2217), the links in /var/lib/usb-port-gateway/esphome/ that the
+  (raw and RFC 2217), the links in /var/lib/serial-gateway/esphome/ that the
   ESPHome program opens and the USBTMC bridge's config, then restarts whichever
   of them changed. Every socket has a ser2net of its own, because restarting a
   shared one disconnects all sockets, and its reload (SIGHUP) crashes ser2net
@@ -30,7 +30,7 @@ drops out. Each socket is in one mode:
 
 Needs python3-aiohttp. Forgot the password? Clear the account, and the next
 visit asks for a new user name and password:
-  sudo -u usbgw usb_port_gateway_gui.py --reset-account
+  sudo -u serialgw serial_gateway_gui.py --reset-account
 """
 
 import argparse
@@ -53,7 +53,7 @@ import mcp_server
 
 ROOT_PORT = "1-1"  # where the hub (or a single device) is, in kernel names
 DEFAULT_SOCKETS = ["1-1.1", "1-1.2", "1-1.3", "1-1.4"]  # until a hub is found
-MAX_SOCKETS = 16  # as many as esphome/usb-port-gateway.yaml and the units have
+MAX_SOCKETS = 16  # as many as esphome/serial-gateway.yaml and the units have
 PORT_BASE = 3000  # socket N: TCP port 3000+N, except in ESPHome mode
 ESPHOME_API_PORT = 6053
 ADMIN_PORT_BASE = 3100  # socket N: its ser2net's admin interface, 127.0.0.1 only
@@ -61,21 +61,21 @@ SER2NET_MODES = ("raw", "rfc2217")  # each such socket has its own ser2net
 MODES = SER2NET_MODES + ("esphome", "usbtmc")
 SESSION_HOURS = 12
 
-CONFIG_DIR = Path(os.environ.get("UPG_CONFIG_DIR", "/etc/usb-port-gateway"))
+CONFIG_DIR = Path(os.environ.get("SG_CONFIG_DIR", "/etc/serial-gateway"))
 CONFIG_FILE = CONFIG_DIR / "gui.json"
-# N.yaml is there while socket N is in raw or RFC 2217 mode (systemd/usb-port-gateway-ser2net@.service).
-SER2NET_DIR = Path(os.environ.get("UPG_SER2NET_DIR", "/var/lib/usb-port-gateway/ser2net"))
-SER2NET_UNIT = "usb-port-gateway-ser2net@{}"
-# udev/90-usb-port-gateway.rules: tty-1-1.3 or usbtmc-1-1.3 for what is on USB port 1-1.3.
-DEV_DIR = Path(os.environ.get("UPG_DEV_DIR", "/dev/usb-port-gateway"))
-USB_DIR = Path(os.environ.get("UPG_USB_DIR", "/sys/bus/usb/devices"))
-# The ESPHome program opens ESPHOME_DIR/portN (see esphome/usb-port-gateway.yaml).
-ESPHOME_DIR = Path(os.environ.get("UPG_ESPHOME_DIR", "/var/lib/usb-port-gateway/esphome"))
-ESPHOME_PROGRAM = Path(os.environ.get("UPG_ESPHOME_PROGRAM", "/opt/usb-port-gateway/program"))
-ESPHOME_UNIT = "usb-port-gateway-esphome"
+# N.yaml is there while socket N is in raw or RFC 2217 mode (systemd/serial-gateway-ser2net@.service).
+SER2NET_DIR = Path(os.environ.get("SG_SER2NET_DIR", "/var/lib/serial-gateway/ser2net"))
+SER2NET_UNIT = "serial-gateway-ser2net@{}"
+# udev/90-serial-gateway.rules: tty-1-1.3 or usbtmc-1-1.3 for what is on USB port 1-1.3.
+DEV_DIR = Path(os.environ.get("SG_DEV_DIR", "/dev/serial-gateway"))
+USB_DIR = Path(os.environ.get("SG_USB_DIR", "/sys/bus/usb/devices"))
+# The ESPHome program opens ESPHOME_DIR/portN (see esphome/serial-gateway.yaml).
+ESPHOME_DIR = Path(os.environ.get("SG_ESPHOME_DIR", "/var/lib/serial-gateway/esphome"))
+ESPHOME_PROGRAM = Path(os.environ.get("SG_ESPHOME_PROGRAM", "/opt/serial-gateway/program"))
+ESPHOME_UNIT = "serial-gateway"
 # Read by usbtmc/usbtmc_bridge.py; only there while a socket is in USBTMC mode.
-USBTMC_CONFIG = Path(os.environ.get("UPG_USBTMC_CONFIG", "/var/lib/usb-port-gateway/usbtmc.json"))
-USBTMC_UNIT = "usb-port-gateway-usbtmc"
+USBTMC_CONFIG = Path(os.environ.get("SG_USBTMC_CONFIG", "/var/lib/serial-gateway/usbtmc.json"))
+USBTMC_UNIT = "serial-gateway-usbtmc"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 BAUD_RATES = (300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
@@ -221,7 +221,7 @@ def render_ser2net(cfg, n):
     return "\n".join([
         "%YAML 1.1",
         "---",
-        f"# Port {n}. Written by the USB port gateway web GUI, which overwrites",
+        f"# Socket {n}. Written by the serial gateway web GUI, which overwrites",
         "# changes made here by hand.",
         "",
         "# The GUI's terminal sets DTR and RTS through this.",
@@ -441,7 +441,7 @@ def has_account(cfg):
 
 
 def set_session_cookie(resp, cfg):
-    resp.set_cookie("upg_session", make_session(cfg), httponly=True, samesite="Strict",
+    resp.set_cookie("sg_session", make_session(cfg), httponly=True, samesite="Strict",
                     max_age=SESSION_HOURS * 3600)
 
 
@@ -454,7 +454,7 @@ async def auth_mw(request, handler):
     cfg = request.app["cfg"]
     # /static only holds the page assets (CSS, scripts, icons), which the sign-in page needs.
     if (request.path in PUBLIC or request.path.startswith("/static/")
-            or valid_session(cfg, request.cookies.get("upg_session", ""))):
+            or valid_session(cfg, request.cookies.get("sg_session", ""))):
         return await handler(request)
     if request.path.startswith("/.well-known/"):
         raise web.HTTPNotFound()  # MCP clients look here for another way to sign in
@@ -558,7 +558,7 @@ async def api_password(request):
 
 async def api_logout(request):
     resp = redirect("/login")
-    resp.del_cookie("upg_session")
+    resp.del_cookie("sg_session")
     return resp
 
 
@@ -992,7 +992,7 @@ def main():
         cfg.pop("mcp", None)  # off, and its key no longer works
         cfg["secret"] = secrets.token_hex(32)  # sign out existing sessions
         save_config(cfg)
-        print("Account removed. Restart the GUI (systemctl restart usb-port-gateway-gui), "
+        print("Account removed. Restart the GUI (systemctl restart serial-gateway-gui), "
               "then open it in a browser to create a new one.")
         return
 
