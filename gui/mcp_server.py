@@ -1,4 +1,4 @@
-"""MCP server of the serial gateway, at /mcp in the web GUI.
+"""MCP server of the USB port gateway, at /mcp in the web GUI.
 
 Lets AI clients such as Claude Code use the ports. The access level is set on
 the GUI's System page: off, read-only or full control. Clients send a key as
@@ -27,7 +27,7 @@ PATH = "/mcp"
 ACCESS = ("off", "read", "full")
 MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")  # newest first
-SERVER_INFO = {"name": "serial-gateway", "title": "Serial Gateway", "version": "1.0.0"}
+SERVER_INFO = {"name": "usb-port-gateway", "title": "USB Port Gateway", "version": "1.0.0"}
 MAX_OUTPUT = 32768  # bytes one tool call returns
 MAX_SECONDS = 60
 EOL = {"cr": b"\r", "lf": b"\n", "crlf": b"\r\n", "none": b""}
@@ -64,7 +64,7 @@ def config(cfg):
 
 def new_key(cfg):
     """Replace the key. Only its hash is kept; a random key needs no slow hash."""
-    key = "sg_" + secrets.token_urlsafe(32)
+    key = "upg_" + secrets.token_urlsafe(32)
     config(cfg)["key_hash"] = hashlib.sha256(key.encode()).hexdigest()
     return key
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Raw SCPI over TCP for USBTMC instruments: socket N on TCP port 3000+N.
+"""Raw SCPI over TCP for USBTMC instruments: port N on TCP port 3000+N.
 
-Serves the sockets that are in USBTMC mode, listed in the config file the web
+Serves the ports that are in USBTMC mode, listed in the config file the web
 GUI writes:
-  {"sockets": {"3": {"device": "/dev/serial-gateway/usbtmc-1-1.3", "max_clients": 4}}}
+  {"sockets": {"3": {"device": "/dev/usb-port-gateway/usbtmc-1-1.3", "max_clients": 4}}}
 
 A client sends SCPI commands that end with a newline, and gets the reply to
 each query, like the raw SCPI port of a LAN instrument. In PyVISA:
@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 PORT_BASE = 3000
-CONFIG_FILE = "/var/lib/serial-gateway/usbtmc.json"
+CONFIG_FILE = "/var/lib/usb-port-gateway/usbtmc.json"
 TIMEOUT = 10  # seconds an instrument may take to answer
 PROBE_TIMEOUT = 2
 READ_SIZE = 65536
@@ -192,7 +192,7 @@ class Instrument:
 
 
 class Socket:
-    """One HAT socket: its TCP port, its clients and its instrument."""
+    """One USB port: its TCP port, its clients and its instrument."""
 
     def __init__(self, n, max_clients, instrument):
         self.n = n
@@ -214,10 +214,10 @@ class Socket:
             except OSError as e:
                 # ser2net may still have the port for a moment after a mode change.
                 if not waiting:
-                    log(f"Socket {self.n}: waiting for port {port}: {e}")
+                    log(f"Port {self.n}: waiting for TCP port {port}: {e}")
                     waiting = True
                 await asyncio.sleep(0.5)
-        log(f"Socket {self.n}: port {port}")
+        log(f"Port {self.n}: TCP port {port}")
         async with server:
             await server.serve_forever()
 
@@ -240,7 +240,7 @@ class Socket:
         except ConnectionError:
             pass
         except (OSError, ValueError) as e:
-            log(f"Socket {self.n}: client disconnected: {e}")
+            log(f"Port {self.n}: client disconnected: {e}")
         finally:
             if writer in self.clients:
                 self.clients.remove(writer)
@@ -262,11 +262,11 @@ class Socket:
             if e.errno in GONE:
                 self.drop()
                 raise
-            log(f"Socket {self.n}: {command[:60]!r}: {e}; clearing the instrument")
+            log(f"Port {self.n}: {command[:60]!r}: {e}; clearing the instrument")
             try:
                 await self.call(self.instrument.recover)
             except OSError as e2:
-                log(f"Socket {self.n}: the instrument doesn't answer: {e2}")
+                log(f"Port {self.n}: the instrument doesn't answer: {e2}")
                 self.drop()
                 raise
 

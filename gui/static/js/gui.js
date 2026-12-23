@@ -1,4 +1,4 @@
-// Serial Gateway pages: status, ports (settings and terminal), system and account.
+// USB Port Gateway pages: status, ports (settings and terminal), system and account.
 // What the pages call a port is a socket in the API and the rest of the gateway,
 // where "port" could also mean a TCP port.
 // Talks to the server's /api and /ws endpoints; a 401 sends the browser to the sign-in page.
@@ -291,7 +291,7 @@
   const HELP = {
     mode: () => `Raw TCP: fixed serial settings.
       RFC 2217: the client can change the settings, and DTR and RTS.
-      ESPHome: for Home Assistant, which sets them itself. It sees this port as the serial proxy "Socket ${current}".
+      ESPHome: for Home Assistant, which sets them itself. It sees this port as the serial proxy "Port ${current}".
       USBTMC: for test instruments such as oscilloscopes, which take SCPI commands and have no serial settings.`,
     baud: () => `${unused()}In RFC 2217 mode this is the start value. Garbage in the terminal usually means the wrong baud rate.`,
     format: () => `${unused()}Data bits, parity and stop bits. Most devices use 8N1. In RFC 2217 mode this is the start value.`,
@@ -716,7 +716,7 @@
 
   function showMcp(j) {
     if (j.key) mcpKey = j.key;
-    const name = /^[a-z]/i.test(location.hostname) ? location.hostname.split(".")[0] : "serial-gateway";
+    const name = /^[a-z]/i.test(location.hostname) ? location.hostname.split(".")[0] : "usb-gateway";
     $("[data-mcp-access]").value = j.access;
     $("[data-mcp-hint]").textContent = MCP_HINTS[j.access];
     $("[data-mcp-setup]").hidden = j.access === "off";

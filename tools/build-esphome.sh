@@ -37,10 +37,10 @@ echo "== Patched components"
 
 echo "== Compiling for $NAME ($IFACE, $MAC)"
 cd "$REPO_DIR/esphome"
-PATH="$VENV/bin:$PATH" esphome -s name "$NAME" -s mac "$MAC" compile serial-gateway.yaml
+PATH="$VENV/bin:$PATH" esphome -s name "$NAME" -s mac "$MAC" compile usb-port-gateway.yaml
 
 # What setup/install.sh needs for the mDNS record; it must match the build.
 BUILD="$REPO_DIR/esphome/.esphome/build/$NAME"
-printf 'MAC=%s\nNETWORK=%s\n' "$MAC" "$NETWORK" > "$BUILD/serial-gateway.env"
+printf 'MAC=%s\nNETWORK=%s\n' "$MAC" "$NETWORK" > "$BUILD/usb-port-gateway.env"
 echo "Built $BUILD/.pioenvs/$NAME/program"
 echo "Install it with: sudo setup/install.sh --esphome --hostname $NAME"

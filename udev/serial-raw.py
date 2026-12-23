@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -IS
 """Put a new serial port in raw mode without echo: serial-raw /dev/ttyACM0
 
-Run by 90-serial-gateway.rules when a USB serial port appears. A new tty has
+Run by 90-usb-port-gateway.rules when a USB serial port appears. A new tty has
 echo on, and opening it raises DTR, which makes many devices send a start
 message. Until echo is off, that message goes back to the device as input.
 stty takes several milliseconds on a Pi Zero to get from the open to the new

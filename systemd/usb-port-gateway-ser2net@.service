@@ -1,0 +1,22 @@
+# ser2net for one port in raw TCP or RFC 2217 mode; the instance is the
+# port number. The web GUI writes the file below for each such port and
+# restarts the unit when it changes, and removes it when the mode changes. With
+# no file the condition stops the unit from starting, which is not an error.
+# Each port has its own, so changing one never disconnects the others:
+# ser2net 4.6.4 crashes when it reloads a changed TCP port that is in use.
+
+[Unit]
+Description=USB port gateway ser2net, port %i
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/usb-port-gateway/ser2net/%i.yaml
+
+[Service]
+User=usbgw
+Group=dialout
+ExecStart=/usr/sbin/ser2net -n -c /var/lib/usb-port-gateway/ser2net/%i.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
