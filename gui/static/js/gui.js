@@ -237,6 +237,7 @@
     const s = socketOf(current);
     const p = { ...(drafts[current] || s.settings) };
     const f = Object.fromEntries(new FormData(connForm));
+    if (f.mode !== p.mode) session().clear();
     p.mode = f.mode;
     if (f.baud) p.baud = Number(f.baud);
     if (f.format) {
@@ -259,6 +260,7 @@
     const n = current;
     const p = drafts[n];
     const session = sessions[n];
+    const newMode = p.mode !== socketOf(n).settings.mode;
     saving = true;
     showConnectButton();
     setStatus(connStatus, "Saving…");
@@ -277,6 +279,7 @@
       if (current === n) setStatus(connStatus, j.error, true);
       return;
     }
+    if (newMode) session.clear(); // the old connection may have written more since the choice
     if (p.mode !== "esphome") return session.reconnect();
     session.disconnect();
     if (current === n) setStatus(connStatus, "Saved.");
@@ -475,6 +478,12 @@
       this.term.write(`${newline}\x1b[0;2;3m[${text}]\x1b[0m\r\n`);
     }
 
+    // Empty the screen and the scrollback, after what is still being written. Unlike
+    // the terminal's reset, this keeps the modes a running full-screen program has set.
+    clear() {
+      this.term.write("\x1b[0m\x1b[H\x1b[2J\x1b[3J");
+    }
+
     // Leave whatever a full-screen program turned on, but keep the text.
     restore() {
       const alternate = this.term.buffer.active.type === "alternate" ? "\x1b[?1049l" : "";
@@ -582,6 +591,7 @@
       const s = session();
       const name = el.dataset.termSet;
       s.settings[name] = name === "hex" ? el.value === "true" : el.value;
+      if (name === "hex") s.clear();
       if (name === "input") s.settings.eol = s.lineMode ? "crlf" : "cr"; // what usually works
       s.applySettings();
       showControls();
